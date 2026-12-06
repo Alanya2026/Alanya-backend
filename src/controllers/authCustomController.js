@@ -6,7 +6,7 @@ const { generateAccessToken, generateRefreshToken, JWT_REFRESH_SECRET } = requir
 const { normalize } = require('../utils/alanyaPhone');
 const { generateUniquePhone } = require('../services/alanyaPhoneService');
 const deviceSessionService = require('../services/deviceSessionService');
-const { isDeviceBindingEnabled } = require('../services/securitySettingsService');
+const { isDeviceBindingEnabled, isSignupEmailRequired } = require('../services/securitySettingsService');
 const { emitToUser } = require('../utils/userSocketRegistry');
 const recoveryCode = require('../services/recoveryCodeService');
 const { lookupPlace } = require('../services/ipGeoService');
@@ -129,7 +129,19 @@ const normalizeEmail = (value) => {
   return trimmed === '' ? null : trimmed;
 };
 
-// Création de compte — email optionnel (uniquement utile à la récupération MDP)
+// Règles de l'écran d'inscription, lues avant toute session : l'e-mail est-il
+// exigé ? Valeur en cache 30 s côté service, aucune donnée de compte.
+const getRegisterConfig = async (req, res) => {
+  try {
+    res.json({ emailRequired: await isSignupEmailRequired() });
+  } catch (error) {
+    console.error('[Auth] getRegisterConfig error:', error.message);
+    res.status(500).json({ error: 'Erreur serveur', code: 'INTERNAL' });
+  }
+};
+
+// Création de compte — email optionnel (uniquement utile à la récupération
+// MDP), sauf si le back-office l'exige (migration 117, `EMAIL_REQUIRED`)
 const register = async (req, res) => {
   try {
     const { email, password, nom, pseudo, idPays, fcm_token, device_ID, hardware_id, device_model, os_system } = req.body;
@@ -164,6 +176,13 @@ const register = async (req, res) => {
     }
 
     const cleanEmail = normalizeEmail(email);
+    // Interrupteur du back-office (migration 117) : l'écran d'inscription le
+    // lit d'avance, mais seule cette garde fait foi — une application plus
+    // ancienne, ou ouverte avant la bascule, enverrait encore un compte sans
+    // e-mail.
+    if (!cleanEmail && await isSignupEmailRequired()) {
+      return res.status(400).json({ error: 'Adresse e-mail requise', code: 'EMAIL_REQUIRED' });
+    }
     if (cleanEmail) {
       if (!EMAIL_REGEX.test(cleanEmail)) {
         return res.status(400).json({ error: 'Email invalide', code: 'INVALID_EMAIL' });
@@ -1284,6 +1303,7 @@ const revealRecoveryCode = async (req, res) => {
 };
 
 module.exports = {
+  getRegisterConfig,
   register,
   login,
   refreshToken,

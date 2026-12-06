@@ -1,5 +1,6 @@
 /**
- * L'interrupteur du verrouillage d'appareil : cache, repli, écriture.
+ * Les interrupteurs d'accès (verrou d'appareil, e-mail obligatoire à
+ * l'inscription) : cache, repli, écriture.
  *
  * Faux pool injecté dans `require.cache` avant le chargement du service — même
  * procédé que `src/middleware/meetingAuth.test.js`. Aucune base n'est
@@ -27,11 +28,10 @@ const fakePool = {
     }
     if (/^INSERT INTO security_settings/.test(texte)) {
       if (echecEcriture) throw echecEcriture;
-      ligne = {
-        ...ligne,
-        device_binding_enabled: Number(params[0]),
-        updated_at: new Date('2026-09-20T11:00:00Z'),
-      };
+      // Colonnes nommées par la requête, dans l'ordre des paramètres.
+      const colonnes = texte.match(/^INSERT INTO security_settings \(id, ([^)]*)\)/)[1].split(', ');
+      const ecrites = Object.fromEntries(colonnes.map((c, i) => [c, Number(params[i])]));
+      ligne = { ...ligne, ...ecrites, updated_at: new Date('2026-09-20T11:00:00Z') };
       return [{ affectedRows: 1 }, []];
     }
     return [[{ ...ligne }], []];
@@ -103,7 +103,50 @@ async function main() {
   await assert.rejects(() => service.setDeviceBindingEnabled(false));
   echecEcriture = null;
 
-  console.log('✓ securitySettingsService : cache 30 s, repli à 0 sans la table, écriture invalidante');
+  /* ── E-mail obligatoire (migration 117) ── */
+  // Base sans la colonne : `SELECT *` rend une ligne sans elle, le défaut
+  // complète à 0 — l'inscription sans e-mail reste possible.
+  ligne = { id: 1, device_binding_enabled: 1, updated_at: new Date('2026-09-20T10:00:00Z') };
+  service.invalidateSecuritySettings();
+  assert.strictEqual(await service.isSignupEmailRequired(), false, 'colonne 117 absente ⇒ e-mail facultatif');
+  assert.strictEqual(await service.isDeviceBindingEnabled(), true);
+
+  // Basculer l'e-mail ne nomme que sa colonne : le verrou n'est pas réécrit.
+  requetes = [];
+  await service.setSecuritySettings({ signupEmailRequired: true });
+  assert.match(
+    requetes[0].sql,
+    /^INSERT INTO security_settings \(id, signup_email_required\) VALUES \(1, \?\) ON DUPLICATE KEY UPDATE signup_email_required = VALUES\(signup_email_required\)$/,
+  );
+  assert.deepStrictEqual(requetes[0].params, [1]);
+  assert.strictEqual(await service.isSignupEmailRequired(), true);
+  assert.strictEqual(await service.isDeviceBindingEnabled(), true, 'le verrou est resté armé');
+
+  await service.setSecuritySettings({ signupEmailRequired: false });
+  assert.strictEqual(await service.isSignupEmailRequired(), false, 'et revient en arrière');
+
+  // Les deux d'un coup : une seule requête.
+  requetes = [];
+  await service.setSecuritySettings({ deviceBindingEnabled: false, signupEmailRequired: true });
+  const ecritures = requetes.filter((r) => /^INSERT/.test(r.sql));
+  assert.strictEqual(ecritures.length, 1);
+  assert.deepStrictEqual(ecritures[0].params, [0, 1]);
+  assert.strictEqual(await service.isDeviceBindingEnabled(), false);
+  assert.strictEqual(await service.isSignupEmailRequired(), true);
+
+  // Rien à écrire : refus explicite, aucune requête.
+  requetes = [];
+  await assert.rejects(() => service.setSecuritySettings({}));
+  await assert.rejects(() => service.setSecuritySettings({ signupEmailRequired: 'true' }));
+  assert.strictEqual(requetes.length, 0);
+
+  // Table absente : e-mail facultatif, comme le verrou est inerte.
+  mode = 'absente';
+  service.invalidateSecuritySettings();
+  assert.strictEqual(await service.isSignupEmailRequired(), false, 'table absente ⇒ e-mail facultatif');
+  mode = 'ok';
+
+  console.log('✓ securitySettingsService : cache 30 s, repli à 0 sans la table, écriture invalidante, e-mail obligatoire');
 }
 
 main().catch((e) => {

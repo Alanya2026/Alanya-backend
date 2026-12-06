@@ -3,6 +3,7 @@ const router  = express.Router();
 const { authCustom } = require('../middleware/authCustom');
 const { authLimiter, registerLimiter } = require('../middleware/rateLimiter');
 const {
+  getRegisterConfig,
   register,
   login,
   refreshToken,
@@ -65,7 +66,7 @@ const { getMyMedia } = require('../controllers/profileMediaController');
  * @swagger
  * /api/auth/register:
  *   post:
- *     summary: Inscription (email optionnel, mot de passe requis)
+ *     summary: Inscription (email optionnel ou exigé selon le back-office, mot de passe requis)
  *     tags: [Auth Custom]
  *     requestBody:
  *       required: true
@@ -79,7 +80,9 @@ const { getMyMedia } = require('../controllers/profileMediaController');
  *               email:
  *                 type: string
  *                 format: email
- *                 description: Optionnel — uniquement pour la récupération de mot de passe
+ *                 description: >
+ *                   Optionnel — uniquement pour la récupération de mot de passe —,
+ *                   sauf si le back-office l'exige (voir GET /api/auth/register-config)
  *               password:
  *                 type: string
  *                 minLength: 6
@@ -108,10 +111,35 @@ const { getMyMedia } = require('../controllers/profileMediaController');
  *                   type: string
  *                 refreshToken:
  *                   type: string
+ *       400:
+ *         description: "`EMAIL_REQUIRED` — e-mail absent alors que le back-office l'exige"
  *       429:
  *         description: "`REGISTER_RATE_LIMITED` — plafond d'inscriptions réussies par IP (défaut 3 / 24 h)"
  */
 router.post('/register', authLimiter, registerLimiter, register);
+
+/**
+ * @swagger
+ * /api/auth/register-config:
+ *   get:
+ *     summary: Règles de l'écran d'inscription (sans session)
+ *     description: >
+ *       Lu par l'application à l'ouverture de l'écran d'inscription. Le réglage
+ *       se bascule depuis le back-office (Paramètres → Inscription) ; la garde
+ *       de POST /api/auth/register fait foi dans tous les cas.
+ *     tags: [Auth Custom]
+ *     responses:
+ *       200:
+ *         description: Règles en vigueur (cache 30 s par instance)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 emailRequired:
+ *                   type: boolean
+ */
+router.get('/register-config', getRegisterConfig);
 
 /**
  * @swagger
