@@ -1476,12 +1476,18 @@ const batchForwardMessages = async (req, res) => {
  * seulement la position courante (`cursor`) à mémoriser. Réponse :
  * `{ deletions: [{msgID, conversationID, deletedBy}], cursor, hasMore }`.
  */
-const getDeletionsSince = async (req, res) => {
-  const out = await lireSuppressions(pool, req.user.alanyaID, {
-    apres: req.body?.after,
-    limite: req.body?.limit,
-  });
-  res.json(out);
+const getDeletionsSince = async (req, res, next) => {
+  // Sans `try`, une erreur de la base laissait la requête sans réponse
+  // (Express 4 n'attrape pas les rejets) : le téléphone attendait 15 s.
+  try {
+    const out = await lireSuppressions(pool, req.user.alanyaID, {
+      apres: req.body?.after,
+      limite: req.body?.limit,
+    });
+    res.json(out);
+  } catch (error) {
+    next(error);
+  }
 };
 
 const getMessagesSince = async (req, res) => {

@@ -9,10 +9,18 @@ function baseEnMemoire({ tableAbsente = false } = {}) {
   const etat = { lignes: [], suivant: 1, participants: [] };
   const horizon = { ageSecondes: 120 }; // âge donné aux lignes insérées
   const erreur = () => Object.assign(new Error('no such table'), { code: 'ER_NO_SUCH_TABLE', errno: 1146 });
-  return {
+  const base = {
     etat,
     horizon,
     async execute(sql, p = []) {
+      // Comme MySQL 8.0.22+ avec mysql2 : un `LIMIT ?` en requête préparée
+      // est refusé.
+      if (/LIMIT \?/.test(sql)) {
+        throw Object.assign(new Error('Incorrect arguments to mysqld_stmt_execute'), { code: 'ER_WRONG_ARGUMENTS', errno: 1210 });
+      }
+      return base.query(sql, p);
+    },
+    async query(sql, p = []) {
       const s = sql.replace(/\s+/g, ' ').trim();
       if (tableAbsente) throw erreur();
       if (/^INSERT IGNORE INTO message_deletion/.test(s)) {
@@ -40,6 +48,7 @@ function baseEnMemoire({ tableAbsente = false } = {}) {
       throw new Error(`SQL inattendu : ${s}`);
     },
   };
+  return base;
 }
 
 (async () => {
