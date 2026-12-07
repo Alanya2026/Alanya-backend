@@ -29,7 +29,10 @@ const ROOTS = Object.freeze([...FAMILIES, ...OPEN_ROOTS]);
  */
 const DEFAULT_EXTENSIONS = Object.freeze({
   photos: Object.freeze(['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'gif']),
-  videos: Object.freeze(['mp4', 'mov', 'm4v', 'mkv', '3gp', 'webm', 'avi']),
+  // wmv à vob : ajoutés le 07/12/2026 (films rangés en documents, jamais
+  // compressés). Pas « ts » : c'est aussi un fichier de code (TypeScript).
+  videos: Object.freeze(['mp4', 'mov', 'm4v', 'mkv', '3gp', 'webm', 'avi',
+    'wmv', 'flv', 'mpg', 'mpeg', 'mts', 'm2ts', 'vob']),
   audios: Object.freeze(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'amr']),
   documents: Object.freeze([
     'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp',

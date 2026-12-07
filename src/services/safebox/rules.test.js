@@ -67,9 +67,25 @@ test('famille : par extension (décision du 15/10/2026)', () => {
   assert.strictEqual(R.familyOf('pdf', EXT), 'documents');
   // Un scan en .tiff est un document, pas une photo.
   assert.strictEqual(R.familyOf('tiff', EXT), 'documents');
+  // 07/12/2026 : des films rangés en documents, jamais compressés.
+  for (const ext of ['mkv', 'wmv', 'flv', 'mpg', 'mpeg', 'mts', 'm2ts', 'vob']) {
+    assert.strictEqual(R.familyOf(ext, EXT), 'videos', ext);
+  }
+  // « ts » est aussi du code (TypeScript) : reste un document.
+  assert.strictEqual(R.familyOf('ts', EXT), 'documents');
   // Inconnue ou absente : documents.
   assert.strictEqual(R.familyOf('xyz', EXT), 'documents');
   assert.strictEqual(R.familyOf('', EXT), 'documents');
+});
+
+test('renommer : même extension toujours permis, même si les listes ont changé (07/12/2026)', () => {
+  // Un .wmv déposé quand c'était un document : renommé, il reste un document.
+  assert.deepStrictEqual(R.assertRename('documents', 'wmv', 'Mariage 2019.wmv', EXT), { ext: 'wmv', famille: 'documents' });
+  assert.deepStrictEqual(R.assertRename('documents', null, 'LISEZMOI', EXT), { ext: '', famille: 'documents' });
+  // Changer d'extension : la famille doit suivre.
+  refuse(() => R.assertRename('documents', 'wmv', 'film.mp4', EXT), 'SAFEBOX_WRONG_FAMILY');
+  assert.deepStrictEqual(R.assertRename('videos', 'mkv', 'film.mp4', EXT), { ext: 'mp4', famille: 'videos' });
+  refuse(() => R.assertRename('photos', 'jpg', 'photo.pdf', EXT), 'SAFEBOX_WRONG_FAMILY');
 });
 
 test('famille : un fichier dans le mauvais dossier est refusé, avec le bon dossier', () => {

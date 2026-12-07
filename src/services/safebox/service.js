@@ -794,7 +794,7 @@ function createSafeboxService({
     const valeurs = [];
     if (body.name !== undefined) {
       const nom = R.normalizeName(body.name, C.FILE_NAME_MAX);
-      const { ext } = R.assertFamily(f.family, nom, settings.extensions);
+      const { ext } = R.assertRename(f.family, f.ext, nom, settings.extensions);
       champs.push('name = ?', 'ext = ?');
       valeurs.push(nom, ext);
     }

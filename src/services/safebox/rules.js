@@ -106,6 +106,17 @@ function assertFamily(root, nom, extensions) {
   return { ext, famille };
 }
 
+/**
+ * Renommer un fichier : il garde sa famille. Avec la même extension qu'avant,
+ * toujours permis, même si les listes ont changé depuis son dépôt (un .wmv
+ * rangé en documents avant que les .wmv deviennent des vidéos, 07/12/2026).
+ */
+function assertRename(famille, extActuelle, nom, extensions) {
+  const ext = extensionOf(nom);
+  if (ext === (extActuelle || '')) return { ext, famille };
+  return assertFamily(famille, nom, extensions);
+}
+
 const entier = (v) => (Number.isSafeInteger(v) ? v : (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN));
 
 /**
@@ -435,6 +446,7 @@ module.exports = {
   familyOf,
   acceptsFamily,
   assertFamily,
+  assertRename,
   validateSizes,
   validateCipherFormat,
   blockCount,
