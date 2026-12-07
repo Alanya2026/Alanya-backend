@@ -1,9 +1,13 @@
 /**
- * Interrupteur du verrouillage d'appareil, côté administration.
+ * Interrupteurs d'accès, côté administration.
  *
- * Armé, il interdit la connexion par mot de passe depuis un téléphone qui n'est
- * pas déjà enrôlé sur le compte : le QR devient la voie normale d'ajout d'un
- * appareil, la réinitialisation du mot de passe la voie de secours.
+ * — Verrouillage d'appareil : armé, il interdit la connexion par mot de passe
+ *   depuis un téléphone qui n'est pas déjà enrôlé sur le compte : le QR devient
+ *   la voie normale d'ajout d'un appareil, la réinitialisation du mot de passe
+ *   la voie de secours.
+ * — E-mail obligatoire à l'inscription (migration 117) : activé, `register`
+ *   refuse un compte sans adresse e-mail, et l'écran d'inscription de
+ *   l'application l'annonce avant la saisie (GET /api/auth/register-config).
  *
  * Deux choix d'exploitation à garder en tête en lisant ce fichier :
  *
@@ -13,12 +17,15 @@
  * — L'écriture invalide le cache de cette instance ; les autres voient la
  *   bascule au plus tard 30 secondes après (voir securitySettingsService).
  *
- * La colonne SQL est `device_binding_enabled` ; la réponse est en camelCase,
- * comme `admin/settings.js` le fait déjà pour `appName` et `apiUrl`. La
- * conversion vit ici et nulle part ailleurs.
+ * Les colonnes SQL sont `device_binding_enabled` et `signup_email_required` ;
+ * la réponse est en camelCase, comme `admin/settings.js` le fait déjà pour
+ * `appName` et `apiUrl`. La conversion vit ici et dans le service.
  */
 
 const securitySettings = require('../../services/securitySettingsService');
+
+/** Champs que le PUT accepte. */
+const CHAMPS = ['deviceBindingEnabled', 'signupEmailRequired'];
 
 /**
  * Forme de réponse commune au GET et au PUT.
@@ -29,12 +36,13 @@ const securitySettings = require('../../services/securitySettingsService');
  */
 const _payload = (row) => ({
   deviceBindingEnabled: Number(row.device_binding_enabled) === 1,
+  signupEmailRequired: Number(row.signup_email_required) === 1,
   updatedAt: row.updated_at
     ? new Date(row.updated_at).toISOString()
     : new Date(0).toISOString(),
 });
 
-// Admin : état du verrouillage d'appareil
+// Admin : état des interrupteurs d'accès
 const getSecuritySettings = async (req, res) => {
   try {
     res.json(_payload(await securitySettings.getSecuritySettings()));
@@ -44,21 +52,33 @@ const getSecuritySettings = async (req, res) => {
   }
 };
 
-// Super admin : arme ou désarme le verrouillage d'appareil
+// Super admin : bascule un ou plusieurs interrupteurs d'accès
 const updateSecuritySettings = async (req, res) => {
-  const { deviceBindingEnabled } = req.body || {};
+  const body = req.body || {};
+  const patch = {};
 
-  // Booléen strict, et non une valeur « vraie » : un `"false"` venu d'un
-  // formulaire mal câblé armerait le verrou pour tout le monde.
-  if (typeof deviceBindingEnabled !== 'boolean') {
+  for (const champ of CHAMPS) {
+    if (body[champ] === undefined) continue;
+    // Booléen strict, et non une valeur « vraie » : un `"false"` venu d'un
+    // formulaire mal câblé armerait le verrou pour tout le monde.
+    if (typeof body[champ] !== 'boolean') {
+      return res.status(400).json({
+        error: `${champ} doit être un booléen`,
+        code: 'INVALID_SECURITY_SETTING',
+      });
+    }
+    patch[champ] = body[champ];
+  }
+
+  if (Object.keys(patch).length === 0) {
     return res.status(400).json({
-      error: 'deviceBindingEnabled doit être un booléen',
+      error: `Aucun réglage fourni (${CHAMPS.join(' ou ')})`,
       code: 'INVALID_SECURITY_SETTING',
     });
   }
 
   try {
-    res.json(_payload(await securitySettings.setDeviceBindingEnabled(deviceBindingEnabled)));
+    res.json(_payload(await securitySettings.setSecuritySettings(patch)));
   } catch (error) {
     console.error('[Admin] updateSecuritySettings error:', error.message);
     res.status(500).json({ error: 'Erreur serveur', code: 'INTERNAL' });

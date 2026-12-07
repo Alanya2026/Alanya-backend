@@ -52,7 +52,12 @@ async function lireSuppressions(db, alanyaID, { apres, limite } = {}) {
       const [[r]] = await db.execute(HORIZON_SQL);
       return { deletions: [], cursor: Number(r.maxID), hasMore: false };
     }
-    const [rows] = await db.execute(
+    // `query` et non `execute` : en requête préparée, mysql2 envoie le
+    // `LIMIT ?` comme un nombre que MySQL 8.0.22+ refuse (« Incorrect
+    // arguments to mysqld_stmt_execute »). Chaque rattrapage échouait donc
+    // dès qu'un curseur existait, et la suppression pour tous restait
+    // affichée sur un téléphone qui était hors ligne.
+    const [rows] = await db.query(
       `SELECT d.id, d.msgID, d.conversationID, d.deletedByID
          FROM message_deletion d
          JOIN conv_participants cp

@@ -79,6 +79,7 @@ require.cache[reglagesPath] = {
   id: reglagesPath, filename: reglagesPath, loaded: true, paths: [], children: [],
   exports: {
     isDeviceBindingEnabled: async () => verrouArme,
+    isSignupEmailRequired: async () => false,
     getSecuritySettings: async () => ({ device_binding_enabled: verrouArme ? 1 : 0 }),
     invalidateSecuritySettings: () => {},
     setDeviceBindingEnabled: async () => {},

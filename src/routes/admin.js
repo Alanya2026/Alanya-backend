@@ -512,13 +512,13 @@ router.put('/settings',                    adminAuth, requirePermission('setting
  * @swagger
  * /api/admin/security-settings:
  *   get:
- *     summary: Verrouillage de la connexion sur les appareils enrôlés
+ *     summary: Interrupteurs d'accès (verrou d'appareil, e-mail obligatoire à l'inscription)
  *     tags: [Admin]
  *     security:
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: État du verrou
+ *         description: État des interrupteurs
  *         content:
  *           application/json:
  *             schema:
@@ -526,10 +526,14 @@ router.put('/settings',                    adminAuth, requirePermission('setting
  *               properties:
  *                 deviceBindingEnabled:
  *                   type: boolean
+ *                 signupEmailRequired:
+ *                   type: boolean
+ *                   description: Migration 117 ; false tant qu'elle n'est pas jouée
  *                 updatedAt:
  *                   type: string
  *   put:
- *     summary: Arme ou désarme le verrou (super-admin)
+ *     summary: Bascule un ou plusieurs interrupteurs (super-admin)
+ *     description: Au moins un des deux champs ; chacun doit être un booléen strict.
  *     tags: [Admin]
  *     security:
  *       - bearerAuth: []
@@ -539,14 +543,16 @@ router.put('/settings',                    adminAuth, requirePermission('setting
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - deviceBindingEnabled
  *             properties:
  *               deviceBindingEnabled:
  *                 type: boolean
+ *               signupEmailRequired:
+ *                 type: boolean
  *     responses:
  *       200:
- *         description: Verrou mis à jour — propagation aux autres instances en 30 s
+ *         description: Interrupteurs mis à jour — propagation aux autres instances en 30 s
+ *       400:
+ *         description: "`INVALID_SECURITY_SETTING` — aucun champ, ou valeur non booléenne"
  */
 // Mêmes permissions que les réglages applicatifs : `settings.write` est déjà
 // réservée au super-admin, et désarmer un verrou de sécurité n'appelle pas un
