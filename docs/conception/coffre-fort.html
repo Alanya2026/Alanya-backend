@@ -573,7 +573,7 @@
       <h3>Garde-fous</h3>
       <ul class="plain">
         <li><strong>Pas de lien public.</strong> Seuls les membres de la discussion peuvent ouvrir et télécharger, avec leur session Alanya. Un membre qui quitte un groupe perd l'accès.</li>
-        <li><strong>Pas de limite de téléchargements</strong> (décision du 05/11, retrait des 3 par 24 heures). Risque accepté : un fichier lourd envoyé dans un grand groupe sort autant de fois qu'il est téléchargé, sans plafond (section 11). Le nombre de téléchargements reste suivi dans l'admin.</li>
+        <li><strong>Budget de sortie, pas de limite de personnes</strong> (13/12, migration 118, remplace la décision du 05/11). On compte les octets servis sur 24 heures glissantes : un fichier sort au plus 10 fois sa taille (jamais moins de 2 Go), et les partages d'un expéditeur font sortir au plus 10 Go par jour (50 Go avec Alanya Plus). Chaque compte a aussi un budget personnel, tout compris (ses propres fichiers, ses copies gardées, les partages reçus) : 3 fois l'espace de son coffre par jour (migration 119), pour arrêter un script qui rediffuserait ailleurs son propre coffre. Au-delà, « réessayez plus tard », avec l'heure. Ce qu'on a déposé soi-même n'entre que dans ce budget personnel ; une copie gardée entre aussi dans le budget du fichier ; la même personne qui reprend dans les 2 heures ne recompte pas. Tout est réglable dans l'admin (0 = sans limite).</li>
         <li><strong>Taille maximale</strong> d'un fichier : 1 Go pour tous, abonnés compris (réglable séparément pour Plus dans l'admin).</li>
         <li><strong>Signalement</strong> (codé le 18/10) : dans Admin › Signalements, la modération voit l'aperçu déchiffré par le serveur, peut retirer tous les partages de ce contenu, ou le supprimer partout (super-admin). Ouvrir le fichier entier depuis l'admin n'est pas prévu.</li>
       </ul>
@@ -669,7 +669,7 @@
       <ul class="plain">
         <li><strong>Le serveur ne relaie aucun octet</strong> : pas de bande passante du VPS.</li>
         <li><strong>Un fichier à plusieurs endroits, ou gardé par plusieurs inscrits, n'est stocké qu'une fois</strong> chez MEGA.</li>
-        <li><strong>La sortie de données n'est plus bornée</strong> depuis le retrait de la limite de téléchargements (05/11) : à surveiller dans le compte MEGA.</li>
+        <li><strong>La sortie de données est bornée</strong> par le budget de sortie (13/12). L'admin affiche les octets remis sur 24 heures et 30 jours, une estimation : le compteur réel est celui du compte MEGA, à rapprocher pour régler les seuils.</li>
         <li><strong>HD présélectionné</strong> quand l'Original ne tient pas : une galerie de 24 Go en Original tient en environ 3 Go en HD.</li>
       </ul>
       <h3>Ce qui pousse vers Alanya Plus</h3>

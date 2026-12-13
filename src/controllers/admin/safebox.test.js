@@ -52,6 +52,17 @@ test('extensions : familles connues, minuscules, sans point, sans doublon ; null
   assert.strictEqual(lire({ extensions: ['jpg'] }).ok, false);
 });
 
+test('budget de sortie : 0 = sans limite, bornes, Plus jamais sous le gratuit', () => {
+  const r = lire({ egress_file_factor: 0, egress_file_floor_bytes: 2 * Gio, egress_sender_daily_bytes: 10 * Gio });
+  assert.deepStrictEqual(r.value, { egress_file_factor: 0, egress_file_floor_bytes: 2 * Gio, egress_sender_daily_bytes: 10 * Gio });
+  assert.strictEqual(lire({ egress_file_factor: -1 }).ok, false);
+  assert.strictEqual(lire({ egress_file_factor: 1001 }).ok, false);
+  assert.strictEqual(lire({ egress_sender_daily_bytes: 20 * Gio, egress_sender_daily_bytes_plus: 10 * Gio }).ok, false);
+  // 0 (sans limite) d'un côté : pas de comparaison.
+  assert.strictEqual(lire({ egress_sender_daily_bytes: 0, egress_sender_daily_bytes_plus: 10 * Gio }).ok, true);
+  assert.strictEqual(lire({ egress_sender_daily_bytes: 10 * Gio, egress_sender_daily_bytes_plus: 0 }).ok, true);
+});
+
 test('rien à modifier : refusé', () => {
   assert.strictEqual(lire({}).ok, false);
   assert.strictEqual(lire({ inconnu: 3 }).ok, false);

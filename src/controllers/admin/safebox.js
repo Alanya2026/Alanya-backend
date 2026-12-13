@@ -30,6 +30,12 @@ function parseSafeboxSettingsPatch(body) {
     max_file_bytes_plus: [1024 * 1024, 100 * Gio],
     max_depth: [1, 20],
     max_folders: [1, 100_000],
+    // Budget de sortie (migration 118) ; 0 = sans limite.
+    egress_file_factor: [0, 1000],
+    egress_file_floor_bytes: [0, 1024 * Gio],
+    egress_sender_daily_bytes: [0, 100 * 1024 * Gio],
+    egress_sender_daily_bytes_plus: [0, 100 * 1024 * Gio],
+    egress_personal_quota_factor: [0, 1000], // migration 119
   };
   for (const [cle, [min, max]] of Object.entries(bornes)) {
     if (src[cle] === undefined) continue;
@@ -59,6 +65,11 @@ function parseSafeboxSettingsPatch(body) {
   if (value.max_file_bytes_plus !== undefined && value.max_file_bytes !== undefined
       && value.max_file_bytes_plus < value.max_file_bytes) {
     return { ok: false, message: 'max_file_bytes_plus ne peut pas être plus petit que max_file_bytes' };
+  }
+  if (value.egress_sender_daily_bytes_plus !== undefined && value.egress_sender_daily_bytes !== undefined
+      && value.egress_sender_daily_bytes > 0 && value.egress_sender_daily_bytes_plus > 0
+      && value.egress_sender_daily_bytes_plus < value.egress_sender_daily_bytes) {
+    return { ok: false, message: 'egress_sender_daily_bytes_plus ne peut pas être plus petit que egress_sender_daily_bytes' };
   }
   if (!Object.keys(value).length) return { ok: false, message: 'Aucune modification' };
   return { ok: true, value };
@@ -107,6 +118,20 @@ const getSafeboxAdmin = async (req, res) => {
     } catch (e) {
       if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
     }
+    // Octets remis aux téléchargements, budget de sortie compris (migration
+    // 118). Une estimation : comptés quand les adresses sont remises. Le
+    // compteur réel est celui du compte MEGA. Sans la migration, null.
+    let sortie = { egress24h: null, egress30d: null };
+    try {
+      const [[e]] = await pool.query(
+        `SELECT COALESCE(SUM(CASE WHEN created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN bytes END), 0) AS jour,
+                COALESCE(SUM(bytes), 0) AS mois
+           FROM safebox_egress WHERE created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)`,
+      );
+      sortie = { egress24h: nombre(e.jour), egress30d: nombre(e.mois) };
+    } catch (e) {
+      if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
+    }
     // Fichiers dont le contenu manquait chez MEGA au dernier rapprochement
     // (migration 106) : comptés, et les 50 plus récents nommés, pour prévenir
     // leurs propriétaires. Sans la migration, null.
@@ -152,6 +177,8 @@ const getSafeboxAdmin = async (req, res) => {
         shares30d: partages.partages30j,
         shareDownloads30d: partages.telechargements30j,
         lostFiles: perdus ? perdus.files : null,
+        egressBytes24h: sortie.egress24h,
+        egressBytes30d: sortie.egress30d,
       },
       lost: perdus ? perdus.items : null,
       byFamily: Object.fromEntries(FAMILIES.map((r) => {
@@ -171,6 +198,11 @@ const getSafeboxAdmin = async (req, res) => {
         maxFileBytesPlus: reglages.maxFileBytesPlus,
         maxDepth: reglages.maxDepth,
         maxFolders: reglages.maxFolders,
+        egressFileFactor: reglages.egressFileFactor,
+        egressFileFloorBytes: reglages.egressFileFloorBytes,
+        egressSenderDailyBytes: reglages.egressSenderDailyBytes,
+        egressSenderDailyBytesPlus: reglages.egressSenderDailyBytesPlus,
+        egressPersonalQuotaFactor: reglages.egressPersonalQuotaFactor,
         extensions: reglages.extensions,
         lastReconcileAt: reglages.lastReconcileAt,
       },
@@ -202,7 +234,7 @@ const updateSafeboxSettings = async (req, res) => {
     return getSafeboxAdmin(req, res);
   } catch (error) {
     if (error.code === 'ER_BAD_FIELD_ERROR') {
-      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer la migration 102 avant de régler les partages');
+      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118 et 119 avant de régler le budget de sortie');
     }
     console.error('[Admin] updateSafeboxSettings :', error);
     return failInternal(res);

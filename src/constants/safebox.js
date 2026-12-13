@@ -47,6 +47,12 @@ const DEFAULT_SETTINGS = Object.freeze({
   max_file_bytes_plus: 1 * Gio,
   max_depth: 5,
   max_folders: 500,
+  // Budget de sortie (migration 118) : voir services/safebox/egress.js.
+  egress_file_factor: 10,
+  egress_file_floor_bytes: 2 * Gio,
+  egress_sender_daily_bytes: 10 * Gio,
+  egress_sender_daily_bytes_plus: 50 * Gio,
+  egress_personal_quota_factor: 3, // migration 119
   extensions: null,
   last_reconcile_at: null,
 });

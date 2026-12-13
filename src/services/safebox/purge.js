@@ -335,11 +335,19 @@ async function runSafeboxPurge(opts, { trigger = 'auto', db = pool, storage = de
   } catch (e) {
     if (e.code !== 'ER_NO_SUCH_TABLE') throw e; // migration 102 absente
   }
+  // Budget de sortie : 24 h servent aux limites, 30 jours aux chiffres de l'admin.
+  let sorties = 0;
+  try {
+    const [r] = await db.query('DELETE FROM safebox_egress WHERE created_at < DATE_SUB(NOW(), INTERVAL 31 DAY)');
+    sorties = r.affectedRows;
+  } catch (e) {
+    if (e.code !== 'ER_NO_SUCH_TABLE') throw e; // migration 118 absente
+  }
   const r = await reconcileIfDue(db, storage, { alertFloor: opts.alertFloor, trigger });
   // `rapproches` : objets sans fichier supprimés ; `perdus` : fichiers dont le
   // contenu manque chez MEGA (null hors passage hebdomadaire ou sans migration 106).
   return {
-    corbeille, abandons, orphelins, ...ramassage, telechargements,
+    corbeille, abandons, orphelins, ...ramassage, telechargements, sorties,
     rapproches: r ? r.supprimes : null,
     perdus: r ? r.perdus : null,
   };
