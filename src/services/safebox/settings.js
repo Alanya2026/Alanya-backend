@@ -19,6 +19,11 @@ function normalize(row) {
     maxFileBytesPlus: Number(r.max_file_bytes_plus),
     maxDepth: Number(r.max_depth),
     maxFolders: Number(r.max_folders),
+    egressFileFactor: Number(r.egress_file_factor),
+    egressFileFloorBytes: Number(r.egress_file_floor_bytes),
+    egressSenderDailyBytes: Number(r.egress_sender_daily_bytes),
+    egressSenderDailyBytesPlus: Number(r.egress_sender_daily_bytes_plus),
+    egressPersonalQuotaFactor: Number(r.egress_personal_quota_factor),
     extensions: extensionsFrom(r.extensions),
     lastReconcileAt: r.last_reconcile_at ? new Date(r.last_reconcile_at) : null,
   };

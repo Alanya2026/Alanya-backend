@@ -175,10 +175,13 @@ router.delete('/uploads/:id', auth, ecriture, c.cancelUpload);
  *       - bearerAuth: []
  * /api/safebox/files/{id}/download:
  *   get:
- *     summary: Clé du fichier et adresses de lecture de tous ses blocs (15 minutes)
+ *     summary: "Clé du fichier et adresses de lecture de tous ses blocs (15 minutes) — budget personnel sur 24 h ; une copie gardée depuis un partage entre aussi dans le budget du fichier"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       429:
+ *         description: "SAFEBOX_PERSONAL_EGRESS_LIMIT, ou SAFEBOX_FILE_EGRESS_LIMIT pour une copie gardée (limitBytes, retryAt)"
  */
 router.patch('/files/:id', auth, ecriture, c.updateFile);
 router.delete('/files/:id', auth, ecriture, c.trashFile);
@@ -270,7 +273,7 @@ router.get('/largest', auth, lecture, c.largestFiles);
  *       - bearerAuth: []
  * /api/safebox/shares/{id}/download:
  *   get:
- *     summary: "Clé et adresses de tous les blocs (15 minutes), de l'élément ?item= pour un lot, sans limite de nombre"
+ *     summary: "Clé et adresses de tous les blocs (15 minutes), de l'élément ?item= pour un lot — budget de sortie sur 24 h par fichier, par expéditeur et par compte ; l'expéditeur n'use jamais son budget d'expéditeur"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
@@ -279,6 +282,8 @@ router.get('/largest', auth, lecture, c.largestFiles);
  *         description: SAFEBOX_SHARE_ITEM_REQUIRED — un lot se télécharge élément par élément
  *       410:
  *         description: SAFEBOX_SHARE_REVOKED — l'expéditeur a supprimé le fichier ou retiré le partage
+ *       429:
+ *         description: "SAFEBOX_FILE_EGRESS_LIMIT, SAFEBOX_SENDER_EGRESS_LIMIT ou SAFEBOX_PERSONAL_EGRESS_LIMIT (limitBytes, retryAt, senderPlus)"
  * /api/safebox/shares/{id}/save:
  *   post:
  *     summary: "Garder dans mon coffre — { itemId?, folderId? } ; un lot entier devient un album ; aucune copie chez MEGA, compté dans mon espace"

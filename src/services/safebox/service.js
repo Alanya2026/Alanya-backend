@@ -26,6 +26,7 @@ const { getSafeboxSettings } = require('./settings');
 const { collectOrphans } = require('./purge');
 const { decryptPreview, imageMime } = require('./cipher');
 const { createPlusSpace } = require('./plusSpace');
+const { chargeEgress } = require('./egress');
 
 const introuvable = () => new SafeboxError('SAFEBOX_NOT_FOUND', 404, 'Introuvable');
 const taille = (b) => Number(b.stored_bytes) + Number(b.preview_bytes);
@@ -917,7 +918,22 @@ function createSafeboxService({
   async function downloadFile(alanyaID, fileId) {
     const storage = ready();
     const f = await liveFile(db, alanyaID, fileId);
-    return planDeTelechargement(storage, f);
+    const plan = await planDeTelechargement(storage, f);
+    // Ce qu'on a déposé soi-même n'entre que dans le budget personnel. Une
+    // copie gardée depuis un partage entre aussi dans le budget du fichier
+    // (egress.js) : sinon « garder » puis télécharger contournerait la limite
+    // des partages.
+    const [[b]] = await db.query('SELECT alanyaID FROM safebox_blob WHERE id = ?', [f.blob_id]);
+    const settings = await getSettings();
+    const personalQuotaBytes = await quotaFor(alanyaID, settings);
+    await tx(async (conn) => {
+      // Verrou du compte : deux demandes simultanées ne dépassent pas son budget.
+      await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
+      await chargeEgress(conn, {
+        alanyaID, blob: f, settings, personalQuotaBytes, own: Number(b?.alanyaID) === Number(alanyaID),
+      });
+    });
+    return plan;
   }
 
   async function planDeTelechargement(storage, f) {
@@ -2005,18 +2021,45 @@ function createSafeboxService({
    * une fois par partage et par fenêtre de deux heures : renouveler les
    * adresses d'un gros fichier, ou prendre un autre élément du même lot, ne
    * coûte rien. L'expéditeur n'est jamais limité.
+   *
+   * Budget de sortie (13/12/2026, egress.js) : octets servis par fichier et
+   * par expéditeur sur 24 h ; au-delà, 429 SAFEBOX_FILE_EGRESS_LIMIT ou
+   * SAFEBOX_SENDER_EGRESS_LIMIT avec `retryAt`.
    */
   async function shareDownload(alanyaID, shareId, query = {}) {
     const storage = ready();
     const { s, fichier } = await partageVisible(alanyaID, shareId);
     const cible = estLot(s) ? await elementDuLot(s, query.item) : fichier;
     if (!cible) throw retire();
-    if (Number(s.sender_id) !== Number(alanyaID)) {
-      // Plus de limite depuis le 05/11/2026 : ces lignes ne servent qu'aux
-      // chiffres de l'admin, un téléchargement par partage et par 2 h.
+    // Le plan d'abord : un fichier perdu chez MEGA ne doit rien coûter.
+    const plan = await planDeTelechargement(storage, cible);
+    const settings = await getSettings();
+    const personalQuotaBytes = await quotaFor(alanyaID, settings);
+    if (Number(s.sender_id) === Number(alanyaID)) {
+      // L'expéditeur rouvre son propre partage : jamais son budget d'expéditeur.
+      // Budget personnel seulement s'il a déposé le fichier ; s'il repartage une
+      // copie gardée, aussi celui du fichier, comme depuis son coffre.
+      const [[b]] = await db.query('SELECT alanyaID FROM safebox_blob WHERE id = ?', [cible.blob_id]);
       await tx(async (conn) => {
-        // Verrou du partage : deux demandes simultanées ne comptent qu'une fois.
-        await conn.query('SELECT id FROM safebox_share WHERE id = ? FOR UPDATE', [s.id]);
+        await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
+        await chargeEgress(conn, {
+          alanyaID, blob: cible, settings, personalQuotaBytes, shareId: Number(s.id),
+          own: Number(b?.alanyaID) === Number(alanyaID),
+        });
+      });
+    } else {
+      const senderPlus = Boolean((await espace(Number(s.sender_id), settings)).plus);
+      await tx(async (conn) => {
+        // Verrou de l'expéditeur : deux demandes simultanées ne dépassent pas
+        // son budget, et ne comptent qu'une fois dans les chiffres de l'admin.
+        // Le budget personnel du destinataire n'est pas verrouillé : au pire,
+        // deux demandes simultanées le dépassent d'un fichier.
+        await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [s.sender_id]);
+        await chargeEgress(conn, {
+          alanyaID, blob: cible, senderId: Number(s.sender_id), senderPlus, shareId: Number(s.id), settings,
+          personalQuotaBytes,
+        });
+        // Chiffres de l'admin : un téléchargement par partage et par 2 h.
         const [recent] = await conn.query(
           `SELECT 1 FROM safebox_share_download
             WHERE share_id = ? AND alanyaID = ? AND created_at > DATE_SUB(NOW(), INTERVAL 2 HOUR) LIMIT 1`,
@@ -2027,7 +2070,6 @@ function createSafeboxService({
       });
       await noterDestinataire(s.id, alanyaID);
     }
-    const plan = await planDeTelechargement(storage, cible);
     // Rien du coffre de l'expéditeur (numéro de fichier, dossier) ne sort.
     plan.file = { ...plan.file, id: null, folderId: null };
     return { share: shareShape(s, true), ...plan };

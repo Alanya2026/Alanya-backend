@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -1248,6 +1248,131 @@ test('albums récents (30/10/2026) : les derniers remplis, leur nombre, quatre c
   assert.strictEqual((await svc.recentAlbums(R2)).albums[1].fileCount, 5);
   assert.ok(!(await svc.recentAlbums(R2, { limit: 12 })).albums.some((x) => x.name === 'Pas un album'));
   assert.strictEqual((await svc.recentAlbums(R2, { limit: 1 })).albums.length, 1);
+});
+
+test('budget de sortie (13/12/2026) : par fichier, par expéditeur, copie gardée, reprise gratuite', async () => {
+  const [[t118]] = await pool.query(
+    "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_egress'",
+  );
+  if (!Number(t118.n)) {
+    console.log('  (migration 118 absente : étape sans objet)');
+    return;
+  }
+  const diffuseur = await compte('diffuseur');
+  const m = [];
+  for (let i = 0; i < 4; i += 1) m.push(await compte(`membre${i}`));
+  const [c] = await pool.query('INSERT INTO conversation () VALUES ()');
+  await pool.query('INSERT INTO conv_participants (conversID, alanyaID) VALUES ?', [[diffuseur, ...m].map((u) => [c.insertId, u])]);
+  const rac = Object.fromEntries((await svc.overview(diffuseur)).roots.map((r) => [r.root, r.id]));
+  const film = await deposerFichier(diffuseur, rac.documents, 'Film.pdf', 1000);
+  const autre = await deposerFichier(diffuseur, rac.documents, 'Autre.pdf', 1000);
+  const [[b]] = await pool.query(
+    'SELECT b.id, b.stored_bytes FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id WHERE f.id = ?', [film.id],
+  );
+  const t = Number(b.stored_bytes);
+  // Réglages serrés : un fichier sort 2 fois sa taille, un expéditeur 3 fichiers par jour.
+  const serres = normalize({
+    base_quota_bytes: 50 * Mio, max_folders: 8, max_depth: 5,
+    egress_file_factor: 2, egress_file_floor_bytes: 0, egress_sender_daily_bytes: 3 * t,
+  });
+  const budget = createSafeboxService({
+    db: pool, getStorage: () => stockage, env, getSettings: async () => serres, trashDays: async () => 30,
+    spaceFor: async (id, r) => ({ quotaBytes: r.baseQuotaBytes, maxFileBytes: r.maxFileBytes, plus: false }),
+  });
+  const p1 = await budget.createShare(diffuseur, { fileId: film.id, conversationId: c.insertId });
+  const p2 = await budget.createShare(diffuseur, { fileId: autre.id, conversationId: c.insertId });
+  const sorties = async () => Number((await pool.query(
+    'SELECT COUNT(*) AS n FROM safebox_egress WHERE sender_id = ? OR alanyaID IN (?)', [diffuseur, m],
+  ))[0][0].n);
+
+  // Par fichier : deux personnes, la troisième attend.
+  await budget.shareDownload(m[0], p1.shareId);
+  await budget.shareDownload(m[1], p1.shareId);
+  await budget.shareDownload(m[0], p1.shareId); // reprise dans les 2 h : gratuite
+  assert.strictEqual(await sorties(), 2);
+  const e = await refuse(budget.shareDownload(m[2], p1.shareId), 'SAFEBOX_FILE_EGRESS_LIMIT');
+  assert.strictEqual(e.status, 429);
+  assert.ok(Date.parse(e.extra.retryAt) > Date.now() + 23 * 3600_000, 'demain, à l\'heure du premier téléchargement');
+  assert.strictEqual(e.extra.limitBytes, 2 * t);
+  // L'expéditeur télécharge toujours, sans compter.
+  assert.strictEqual((await budget.shareDownload(diffuseur, p1.shareId)).blocks.length, 1);
+  assert.strictEqual(await sorties(), 2);
+
+  // Par expéditeur : un troisième fichier passe, le quatrième non (autre fichier, même expéditeur).
+  await budget.shareDownload(m[0], p2.shareId);
+  await refuse(budget.shareDownload(m[1], p2.shareId), 'SAFEBOX_SENDER_EGRESS_LIMIT');
+
+  // Garder ne sort rien ; télécharger la copie gardée entre dans le budget du fichier.
+  const copie = await budget.saveShare(m[3], p1.shareId);
+  await refuse(budget.downloadFile(m[3], copie.id), 'SAFEBOX_FILE_EGRESS_LIMIT');
+  // Le propriétaire de l'original n'est jamais compté.
+  await budget.downloadFile(diffuseur, film.id);
+  assert.strictEqual(await sorties(), 3);
+
+  // 24 heures plus tard, tout repasse.
+  await pool.query('UPDATE safebox_egress SET created_at = created_at - INTERVAL 25 HOUR WHERE sender_id = ? OR alanyaID IN (?)', [diffuseur, m]);
+  await budget.shareDownload(m[2], p1.shareId);
+  await budget.downloadFile(m[3], copie.id);
+  const [[g]] = await pool.query('SELECT sender_id FROM safebox_egress WHERE alanyaID = ? ORDER BY id DESC LIMIT 1', [m[3]]);
+  assert.strictEqual(g.sender_id, null, 'une copie gardée ne pèse pas sur l\'expéditeur');
+
+  // La purge garde 31 jours.
+  await pool.query('UPDATE safebox_egress SET created_at = created_at - INTERVAL 40 DAY WHERE alanyaID = ?', [m[2]]);
+  const r = await runSafeboxPurge({ trashDays: 30, abandonHours: 48, alertFloor: 5000 }, { trigger: 'manual', db: pool, storage: stockage });
+  assert.ok(r.sorties >= 1);
+});
+
+test('budget personnel (13/12/2026, migration 119) : ses propres fichiers comptent, pas dans le budget du fichier', async () => {
+  const [[c119]] = await pool.query(
+    "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_egress' AND COLUMN_NAME = 'own'",
+  );
+  if (!Number(c119.n)) {
+    console.log('  (migration 119 absente : étape sans objet)');
+    return;
+  }
+  const alice = await compte('alice');
+  const bruno = await compte('bruno');
+  const [c] = await pool.query('INSERT INTO conversation () VALUES ()');
+  await pool.query('INSERT INTO conv_participants (conversID, alanyaID) VALUES (?, ?), (?, ?)', [c.insertId, alice, c.insertId, bruno]);
+  const rac = Object.fromEntries((await svc.overview(alice)).roots.map((r) => [r.root, r.id]));
+  const fichiers = [];
+  for (let i = 0; i < 4; i += 1) fichiers.push(await deposerFichier(alice, rac.documents, `Perso${i}.pdf`, 1000));
+  const [[b]] = await pool.query(
+    'SELECT b.stored_bytes FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id WHERE f.id = ?', [fichiers[0].id],
+  );
+  const t = Number(b.stored_bytes);
+  // Espace de 3 fichiers, budget personnel 1 × l'espace ; un fichier sort au plus 1 fois sa taille.
+  const serres = normalize({
+    base_quota_bytes: 50 * Mio, max_folders: 8, max_depth: 5,
+    egress_file_factor: 1, egress_file_floor_bytes: 0, egress_sender_daily_bytes: 0,
+    egress_personal_quota_factor: 1,
+  });
+  const perso = createSafeboxService({
+    db: pool, getStorage: () => stockage, env, getSettings: async () => serres, trashDays: async () => 30,
+    spaceFor: async () => ({ quotaBytes: 3 * t, maxFileBytes: 50 * Mio, plus: false }),
+  });
+  // Alice retélécharge ses fichiers : trois passent, le quatrième attend.
+  for (let i = 0; i < 3; i += 1) await perso.downloadFile(alice, fichiers[i].id);
+  await perso.downloadFile(alice, fichiers[0].id); // reprise dans les 2 h : gratuite
+  const e = await refuse(perso.downloadFile(alice, fichiers[3].id), 'SAFEBOX_PERSONAL_EGRESS_LIMIT');
+  assert.strictEqual(e.status, 429);
+  assert.strictEqual(e.extra.limitBytes, 3 * t);
+  const [[n]] = await pool.query('SELECT COUNT(*) AS n, SUM(own) AS own FROM safebox_egress WHERE alanyaID = ?', [alice]);
+  assert.strictEqual(Number(n.n), 3);
+  assert.strictEqual(Number(n.own), 3, 'marqués « son propre fichier »');
+  // Son partage rouvert par elle-même : budget personnel aussi.
+  const p = await perso.createShare(alice, { fileId: fichiers[3].id, conversationId: c.insertId });
+  await refuse(perso.shareDownload(alice, p.shareId), 'SAFEBOX_PERSONAL_EGRESS_LIMIT');
+  // Ce qu'Alice a retéléchargé n'use pas le budget du fichier : Bruno passe.
+  const p0 = await perso.createShare(alice, { fileId: fichiers[0].id, conversationId: c.insertId });
+  assert.strictEqual((await perso.shareDownload(bruno, p0.shareId)).blocks.length, 1);
+  // Bruno garde la copie et la repartage : en la rouvrant, il use le budget du
+  // fichier (déjà plein), pas seulement le sien.
+  const copie = await perso.saveShare(bruno, p0.shareId);
+  await pool.query('UPDATE safebox_egress SET created_at = created_at - INTERVAL 3 HOUR WHERE alanyaID = ?', [bruno]);
+  await refuse(perso.downloadFile(bruno, copie.id), 'SAFEBOX_FILE_EGRESS_LIMIT');
+  const pb = await perso.createShare(bruno, { fileId: copie.id, conversationId: c.insertId });
+  await refuse(perso.shareDownload(bruno, pb.shareId), 'SAFEBOX_FILE_EGRESS_LIMIT');
 });
 
 (async () => {
