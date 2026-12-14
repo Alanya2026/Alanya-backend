@@ -30,6 +30,7 @@
  */
 
 const pool = require('../../../config/db');
+const { refusChiffreGroupe } = require('../../../services/e2eeGroupe');
 const {
   EnveloppeInvalide,
   normaliseChiffre,
@@ -65,7 +66,9 @@ function refusRescellement({ message, auteur, edition, maintenant }) {
   if (!message || Number(message.senderID) !== Number(auteur)) return 'MESSAGE_NOT_FOUND';
   if (Number(message.isDeleted) === 1) return 'MESSAGE_NOT_FOUND';
   if (Number(message.enc_version) !== 1) return 'E2EE_MESSAGE_CLAIR';
-  if (Number(message.isGroup) === 1) return 'E2EE_GROUPE_NON_PRIS_EN_CHARGE';
+  // Groupe : le corps est relu par chacun avec la clé du groupe, il n'y a
+  // jamais rien à « renvoyer » ; seule la modification a un sens.
+  if (Number(message.isGroup) === 1 && !edition) return 'E2EE_GROUPE_NON_PRIS_EN_CHARGE';
 
   const age = maintenant.getTime() - new Date(message.sendAt).getTime();
   if (edition) {
@@ -97,6 +100,28 @@ async function estParticipant(conversationID, alanyaID) {
     [conversationID, alanyaID],
   );
   return rows.length > 0;
+}
+
+/** Groupe : remplace le corps (même version courante) et pose la modification. */
+async function remplaceChiffreGroupe(msgID, chiffre) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.execute(
+      `UPDATE message_e2ee SET body = ?, nonce = ?, sender_appareil_id = ?, cle_version = ?
+        WHERE msgID = ?`,
+      [chiffre.body, chiffre.nonce, chiffre.emetteurAppareilId, chiffre.groupe.version, msgID],
+    );
+    await conn.execute('UPDATE message SET isEdited = 1, editedAt = NOW() WHERE msgID = ?', [msgID]);
+    const [[relu]] = await conn.execute('SELECT isEdited, editedAt FROM message WHERE msgID = ?', [msgID]);
+    await conn.commit();
+    return relu;
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  } finally {
+    conn.release();
+  }
 }
 
 /** Remplace corps et enveloppes d'un bloc ; pose la modification s'il y a lieu. */
@@ -178,6 +203,42 @@ const e2eeResceller = (io, socket) => {
         return repondre({ ok: false, code: e.code });
       }
       if (!chiffre) return repondre({ ok: false, code: 'E2EE_CORPS_MANQUANT' });
+
+      if (Number(message.isGroup) === 1 || chiffre.groupe) {
+        const refusG = await refusChiffreGroupe(message.conversationID, chiffre);
+        if (refusG) return repondre({ ok: false, code: refusG.code, ...(refusG.details || {}) });
+        const relu = await remplaceChiffreGroupe(msgID, chiffre);
+        const body = {
+          ct: chiffre.body.toString('base64'),
+          nonce: chiffre.nonce.toString('base64'),
+          senderAppareilId: chiffre.emetteurAppareilId,
+          cleVersion: chiffre.groupe.version,
+        };
+        const [membres] = await pool.execute(
+          'SELECT alanyaID FROM conv_participants WHERE conversID = ?',
+          [message.conversationID],
+        );
+        const charge = {
+          msgID,
+          conversationID: Number(message.conversationID),
+          clientId: message.clientId,
+          senderID: Number(message.senderID),
+          type: Number(message.type),
+          sendAt: message.sendAt,
+          enc_version: 1,
+          content: null,
+          edition: true,
+          isEdited: Number(relu.isEdited) === 1 ? 1 : 0,
+          editedAt: relu.editedAt,
+          body,
+          envelope: null,
+        };
+        // L'appareil qui modifie détient le texte : on l'écarte.
+        socket.to(membres.map((m) => `user_${m.alanyaID}`)).emit('e2ee:rescelle', {
+          ...charge, estMoi: false,
+        });
+        return repondre({ ok: true, msgID, isEdited: charge.isEdited, editedAt: charge.editedAt });
+      }
 
       const couverture = await refusCouverture({
         conversationID: message.conversationID,

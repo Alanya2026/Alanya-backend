@@ -4,6 +4,7 @@ const { peutPublier } = require('../services/e2eeSettingsService');
 const {
   refusEnvoi, refusModification, refusTransfert, filChiffre, erreurRefus,
 } = require('../utils/e2eePolicy');
+const { refusChiffreGroupe } = require('../services/e2eeGroupe');
 const { deleteMediaFile } = require('../utils/mediaFile');
 const { notifyNewMessage } = require('../services/notificationService');
 const { evaluateDirectMessageSend } = require('../utils/blockUtils');
@@ -177,7 +178,24 @@ const _deliverMessage = async (req, conversationID, senderID, msg, fields, silen
   } = fields;
   const io = req.app.get('io');
   if (io) {
-    if (chiffre) {
+    if (chiffre && chiffre.groupe) {
+      // Groupe chiffré : le même corps pour tous, sans enveloppe.
+      const body = {
+        ct: chiffre.body.toString('base64'),
+        nonce: chiffre.nonce.toString('base64'),
+        senderAppareilId: chiffre.emetteurAppareilId,
+        cleVersion: chiffre.groupe.version,
+      };
+      const [participants] = await pool.execute(
+        'SELECT alanyaID FROM conv_participants WHERE conversID = ? AND alanyaID != ?',
+        [conversationID, senderID]
+      );
+      if (participants.length > 0) {
+        io.to(participants.map((p) => `user_${p.alanyaID}`))
+          .emit('message:received', { ...msg, body });
+      }
+      _emitSenderAck(req, senderID, { ...msg, body });
+    } else if (chiffre) {
       // Une émission par appareil : le corps est commun mais la clé de
       // contenu est scellée séparément pour chacun. Même routage que le
       // chemin socket (voir `socket/handlers/chat/envelopeRouting`), et pour
@@ -346,6 +364,16 @@ const _persistMessage = async (conn, conversationID, senderID, fields) => {
     replyToContent,
   });
   if (refusE2ee) throw erreurRefus(refusE2ee);
+
+  // Groupe chiffré : un seul corps, à la version courante du trousseau.
+  const refusG = await refusChiffreGroupe(conversationID, chiffre, conn || pool);
+  if (refusG) {
+    const err = new Error(refusG.message);
+    err.status = 409;
+    err.code = refusG.code;
+    if (refusG.details) err.details = refusG.details;
+    throw err;
+  }
 
   // Fil chiffré à deux : les enveloppes couvrent-elles exactement les
   // appareils actuels ? Même contrôle que `message:send`.

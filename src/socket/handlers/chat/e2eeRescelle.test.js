@@ -33,8 +33,10 @@ assert.strictEqual(r(msg({ isDeleted: 1 })), 'MESSAGE_NOT_FOUND');
 
 // Un message en clair ne devient pas chiffré par ce chemin.
 assert.strictEqual(r(msg({ enc_version: 0 })), 'E2EE_MESSAGE_CLAIR');
-// Les groupes viendront avec les chaînes d'expéditeur.
-assert.strictEqual(r(msg({ isGroup: 1 })), 'E2EE_GROUPE_NON_PRIS_EN_CHARGE');
+// Groupe : la modification oui (nouveau corps à la version courante), le
+// renvoi non (chaque membre relit le corps avec la clé du groupe).
+assert.strictEqual(r(msg({ isGroup: 1 })), null);
+assert.strictEqual(r(msg({ isGroup: 1 }), { edition: false }), 'E2EE_GROUPE_NON_PRIS_EN_CHARGE');
 
 // Modification : un texte seulement, dans la fenêtre.
 assert.strictEqual(r(msg({ type: 1 })), 'EDIT_TYPE_NON_PRIS_EN_CHARGE');

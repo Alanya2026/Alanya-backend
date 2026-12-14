@@ -79,6 +79,13 @@ function normaliseChiffre(data = {}, emetteurId = null) {
   // Ni corps ni enveloppes : message en clair, rien à faire.
   if (corps == null && enveloppes == null) return null;
 
+  // Message de GROUPE chiffré : un seul corps, chiffré avec la clé de groupe
+  // de la version `cleVersion`, sans aucune enveloppe — chaque membre tient
+  // déjà la clé (son trousseau). Voir `utils/e2eeGroupe`.
+  if (corps && typeof corps === 'object' && corps.cleVersion != null) {
+    return normaliseChiffreGroupe(corps, enveloppes, emetteurId);
+  }
+
   if (corps == null || typeof corps !== 'object') {
     throw new EnveloppeInvalide(
       'E2EE_CORPS_MANQUANT',
@@ -208,6 +215,53 @@ function normaliseChiffre(data = {}, emetteurId = null) {
 }
 
 /**
+ * Le corps d'un message de groupe : `ct` est le chiffré signé complet
+ * (`0x01 | nonce | AES-GCM | signature`), `nonce` le même nonce, redit à part
+ * pour la colonne existante, et `cleVersion` la version du trousseau.
+ */
+function normaliseChiffreGroupe(corps, enveloppes, emetteurId) {
+  if (Array.isArray(enveloppes) && enveloppes.length > 0) {
+    throw new EnveloppeInvalide(
+      'E2EE_ENVELOPPE_TYPE',
+      'un message de groupe chiffré ne porte pas d\'enveloppe',
+    );
+  }
+  const version = Number(corps.cleVersion);
+  if (!Number.isInteger(version) || version < 1) {
+    throw new EnveloppeInvalide('E2EE_CLE_VERSION', 'body.cleVersion invalide');
+  }
+  const octets = Buffer.from(String(corps.ct || ''), 'base64');
+  if (octets.length === 0) {
+    throw new EnveloppeInvalide('E2EE_CORPS_MANQUANT', 'body.ct vide ou illisible');
+  }
+  if (octets.length > CORPS_MAX_OCTETS) {
+    throw new EnveloppeInvalide(
+      'E2EE_CORPS_TROP_GROS',
+      `body.ct limité à ${CORPS_MAX_OCTETS} octets, ${octets.length} reçus`,
+    );
+  }
+  const nonce = Buffer.from(String(corps.nonce || ''), 'base64');
+  if (nonce.length !== NONCE_OCTETS) {
+    throw new EnveloppeInvalide(
+      'E2EE_NONCE_TAILLE',
+      `body.nonce doit faire ${NONCE_OCTETS} octets, ${nonce.length} reçus`,
+    );
+  }
+  if (emetteurId == null) {
+    // La signature se vérifie avec l'identité de CET appareil : sans lui, le
+    // message serait illisible pour tous.
+    throw new EnveloppeInvalide('E2EE_APPAREIL_INCONNU', 'appareil émetteur inconnu');
+  }
+  return {
+    body: octets,
+    nonce,
+    enveloppes: [],
+    groupe: { version },
+    emetteurAppareilId: Number(emetteurId),
+  };
+}
+
+/**
  * Écrit le corps et les enveloppes d'un message déjà inséré.
  *
  * `ON DUPLICATE KEY UPDATE` sur les deux : `message:send` est idempotent par
@@ -221,10 +275,15 @@ function normaliseChiffre(data = {}, emetteurId = null) {
  */
 async function ecritChiffre(conn, msgID, chiffre) {
   await conn.execute(
-    `INSERT INTO message_e2ee (msgID, body, nonce, sender_appareil_id) VALUES (?, ?, ?, ?)
+    `INSERT INTO message_e2ee (msgID, body, nonce, sender_appareil_id, cle_version)
+     VALUES (?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE body = VALUES(body), nonce = VALUES(nonce)`,
-    [msgID, chiffre.body, chiffre.nonce, chiffre.emetteurAppareilId ?? null],
+    [
+      msgID, chiffre.body, chiffre.nonce, chiffre.emetteurAppareilId ?? null,
+      chiffre.groupe ? chiffre.groupe.version : null,
+    ],
   );
+  if (!chiffre.enveloppes || chiffre.enveloppes.length === 0) return;
 
   const place = [];
   const params = [];
@@ -256,14 +315,21 @@ async function ecritChiffre(conn, msgID, chiffre) {
  * correspondants — une métadonnée qu'il n'a pas à connaître.
  */
 function chiffrePourClient(corpsLigne, enveloppeLigne) {
-  if (!corpsLigne || !enveloppeLigne) return null;
+  if (!corpsLigne) return null;
+  const body = {
+    ct: corpsLigne.body.toString('base64'),
+    nonce: corpsLigne.nonce.toString('base64'),
+    senderAppareilId: corpsLigne.sender_appareil_id != null
+      ? Number(corpsLigne.sender_appareil_id) : null,
+  };
+  // Message de groupe : le même corps pour tous, sans enveloppe.
+  if (corpsLigne.cle_version != null) {
+    body.cleVersion = Number(corpsLigne.cle_version);
+    return { body, envelope: null };
+  }
+  if (!enveloppeLigne) return null;
   return {
-    body: {
-      ct: corpsLigne.body.toString('base64'),
-      nonce: corpsLigne.nonce.toString('base64'),
-      senderAppareilId: corpsLigne.sender_appareil_id != null
-        ? Number(corpsLigne.sender_appareil_id) : null,
-    },
+    body,
     envelope: {
       appareilId: Number(enveloppeLigne.appareil_id),
       header: enveloppeLigne.header,
@@ -289,7 +355,7 @@ async function chargeChiffrePourAppareil(conn, msgIDs, appareilId) {
   if (ids.length === 0 || !appareilId) return new Map();
 
   const [corps] = await conn.query(
-    'SELECT msgID, body, nonce, sender_appareil_id FROM message_e2ee WHERE msgID IN (?)',
+    'SELECT msgID, body, nonce, sender_appareil_id, cle_version FROM message_e2ee WHERE msgID IN (?)',
     [ids],
   );
   if (corps.length === 0) return new Map();
@@ -370,7 +436,7 @@ async function attacheChiffre(conn, lignes, appareilId) {
     const paquet = paquets.get(Number(ligne.msgID));
     if (!paquet) continue;
     ligne.body = paquet.body;
-    ligne.envelope = paquet.envelope;
+    if (paquet.envelope) ligne.envelope = paquet.envelope;
   }
 
   return lignes;
