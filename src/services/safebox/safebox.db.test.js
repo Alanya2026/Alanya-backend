@@ -255,6 +255,14 @@ test('envoi : famille, espace réservé, blocs manquants, fin, clé', async () =
   assert.ok(fichier.previewUrl.endsWith('/apercu'));
   await refuse(svc.uploadUrls(A, video.fileId, { blocks: [1] }), 'SAFEBOX_NOT_FOUND');
 
+  // 14/12/2026 : la fin d'envoi est rejouable (réponse perdue) : même
+  // fichier, pas de 404. Avec une autre clé, ou pour un autre compte : 404.
+  const rejoue = await svc.completeUpload(A, video.fileId, { key: cle.toString('base64') });
+  assert.strictEqual(rejoue.id, fichier.id);
+  assert.strictEqual(rejoue.key, cle.toString('base64'));
+  await refuse(svc.completeUpload(A, video.fileId, { key: crypto.randomBytes(32).toString('base64') }), 'SAFEBOX_NOT_FOUND');
+  await refuse(svc.completeUpload(B, video.fileId, { key: cle.toString('base64') }), 'SAFEBOX_NOT_FOUND');
+
   const [[b]] = await pool.query('SELECT wrapped_key FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id WHERE f.id = ?', [video.fileId]);
   assert.ok(!b.wrapped_key.includes(cle), 'la clé ne doit pas être en clair en base');
 });

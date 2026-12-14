@@ -1357,6 +1357,13 @@ function createSafeboxService({
   async function completeUpload(alanyaID, fileId, body = {}) {
     const storage = ready();
     const cle = R.decodeFileKey(body.key);
+    // Rejouable (14/12/2026) : la réponse d'une fin d'envoi réussie peut se
+    // perdre (coupure, délai du téléphone dépassé), et l'application la
+    // redemande. Déjà terminé avec la même clé : le fichier, au lieu d'un
+    // 404 qui faisait croire à un échec (« Réessayer » renvoyait tout le
+    // fichier, en double dans le coffre).
+    const deja = await dejaTermine(alanyaID, fileId, cle);
+    if (deja) return fileShape(deja, storage);
     const f = await pendingUpload(alanyaID, fileId);
     const etat = await compare(storage, f);
     if (etat.manquants.length || etat.apercuManquant) {
@@ -1372,9 +1379,30 @@ function createSafeboxService({
         WHERE id = ? AND status = 'pending'`,
       [wrapFileKey(cle, f.blob_id, env), f.blob_id],
     );
-    if (!r.affectedRows) throw introuvable(); // abandonné entre-temps
+    if (!r.affectedRows) {
+      // Deux fins d'envoi en même temps : l'autre a gagné, même résultat.
+      const gagnant = await dejaTermine(alanyaID, fileId, cle);
+      if (gagnant) return fileShape(gagnant, storage);
+      throw introuvable(); // abandonné entre-temps
+    }
     const [[pret]] = await db.query(`${FICHIER} WHERE f.id = ? AND f.alanyaID = ?`, [f.id, alanyaID]);
     return fileShape(pret, storage);
+  }
+
+  /** Le fichier de cet envoi s'il est déjà terminé avec la clé [cle], sinon null. */
+  async function dejaTermine(alanyaID, fileId, cle) {
+    const id = R.parseId(fileId);
+    if (!id) return null;
+    const [[f]] = await db.query(
+      `${FICHIER} WHERE f.id = ? AND f.alanyaID = ? AND b.status = 'ready' AND f.trashed_at IS NULL`,
+      [id, alanyaID],
+    );
+    if (!f || !f.wrapped_key) return null;
+    try {
+      return unwrapFileKey(f.wrapped_key, f.blob_id, env).equals(cle) ? f : null;
+    } catch {
+      return null;
+    }
   }
 
   /** `DELETE /api/safebox/uploads/:id` — abandonne l'envoi et libère l'espace réservé. */
