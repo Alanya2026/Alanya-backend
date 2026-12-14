@@ -96,10 +96,12 @@ async function membres(conversationID, conn = pool) {
  */
 async function appareilsDesMembres(conversationID, conn = pool) {
   const [rows] = await conn.query(
-    `SELECT a.id AS appareilId, a.alanyaID, k.identity_key, k.capacite
+    `SELECT a.id AS appareilId, a.alanyaID, k.identity_key, k.capacite,
+            b.version_max AS versionBoite
        FROM conv_participants p
        JOIN appareils a ON a.alanyaID = p.alanyaID AND a.revoked_at IS NULL
        LEFT JOIN e2ee_device_keys k ON k.appareil_id = a.id
+       LEFT JOIN e2ee_boites b ON b.conversID = p.conversID AND b.appareil_id = a.id
       WHERE p.conversID = ?`,
     [conversationID],
   );
@@ -108,6 +110,9 @@ async function appareilsDesMembres(conversationID, conn = pool) {
     alanyaID: Number(r.alanyaID),
     identityKey: r.identity_key ? r.identity_key.toString('base64') : null,
     capacite: r.capacite == null ? null : Number(r.capacite),
+    // Version la plus haute déposée pour cet appareil (0 = aucune boîte) :
+    // l'administrateur dépose pour ceux qui sont en retard.
+    versionBoite: r.versionBoite == null ? 0 : Number(r.versionBoite),
   }));
 }
 
@@ -154,7 +159,7 @@ function prevenir(io, comptes, evenement, charge) {
  */
 async function activer(conversationID, alanyaID, appareilId, { io = null } = {}) {
   const g = await lireGroupe(conversationID, alanyaID);
-  if (g.e2eeSince) return etat(conversationID, alanyaID);
+  if (g.e2eeSince) return { ...(await etat(conversationID, alanyaID)), cree: false };
 
   const liste = await membres(conversationID);
   const appareils = await appareilsDesMembres(conversationID);
@@ -193,7 +198,9 @@ async function activer(conversationID, alanyaID, appareilId, { io = null } = {})
     conn.release();
   }
 
-  const r = await etat(conversationID, alanyaID);
+  // `cree` : CET appel a activé. Seul cet appareil tire la clé v1 ; un
+  // second administrateur arrivé au même instant attend sa boîte.
+  const r = { ...(await etat(conversationID, alanyaID)), cree: active };
   if (active) {
     console.log(`[E2EE] groupe ${conversationID} passé en chiffré par ${alanyaID}`);
     prevenir(io, comptes, 'conversation:e2ee', {
