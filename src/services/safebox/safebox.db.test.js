@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 120_safebox_reservation_unique; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -1381,6 +1381,60 @@ test('budget personnel (13/12/2026, migration 119) : ses propres fichiers compte
   await refuse(perso.downloadFile(bruno, copie.id), 'SAFEBOX_FILE_EGRESS_LIMIT');
   const pb = await perso.createShare(bruno, { fileId: copie.id, conversationId: c.insertId });
   await refuse(perso.shareDownload(bruno, pb.shareId), 'SAFEBOX_FILE_EGRESS_LIMIT');
+});
+
+test('double envoi (15/12/2026) : même envoi repris, autre envoi du même contenu refusé (migration 120)', async () => {
+  const [[c120]] = await pool.query(
+    "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_blob' AND COLUMN_NAME = 'client_ref'",
+  );
+  const avec120 = Number(c120.n) > 0;
+  const D = await compte('double');
+  const rac = Object.fromEntries((await svc.overview(D)).roots.map((r) => [r.root, r.id]));
+  const empreinte = crypto.createHash('sha256').update('double-1').digest('hex');
+  const corps = (plus = {}) => ({
+    folderId: rac.photos, name: 'Plage.jpg', size: 20, plainSize: 20, cipherFormat: 'SBX1', sourceFp: empreinte, ...plus,
+  });
+  const usage = async () => (await svc.overview(D)).quota.usedBytes;
+
+  // L'application et la tâche de fond relancent le MÊME envoi (même référence).
+  const r1 = await svc.reserveUpload(D, corps({ clientRef: '1734567890123456_-42' }));
+  if (avec120) {
+    const r2 = await svc.reserveUpload(D, corps({ clientRef: '1734567890123456_-42' }));
+    assert.strictEqual(r2.fileId, r1.fileId, 'la même réservation');
+    assert.strictEqual(r2.resumed, true);
+    assert.strictEqual(r2.blocks.length, 1);
+    assert.strictEqual(await usage(), 20, 'comptée une fois');
+  }
+  // Un AUTRE envoi du même contenu vers le même dossier : refusé…
+  const e = await refuse(svc.reserveUpload(D, corps({ clientRef: 'autre' })), 'SAFEBOX_ALREADY_UPLOADING');
+  assert.strictEqual(e.extra.fileId, r1.fileId);
+  await refuse(svc.reserveUpload(D, corps()), 'SAFEBOX_ALREADY_UPLOADING');
+  // … mais un ajout voulu dans un album passe, et sans empreinte rien ne change.
+  const album = await svc.createFolder(D, { parentId: rac.albums, name: 'Vacances' });
+  await svc.reserveUpload(D, corps({ folderId: album.id, clientRef: 'album' }));
+  await svc.reserveUpload(D, corps({ sourceFp: undefined, clientRef: 'sans-empreinte' }));
+
+  // Terminé : le même envoi redemandé est dit terminé (le téléphone demande
+  // alors la fin d'envoi, rejouable, pour obtenir le fichier).
+  deposer(r1, { apercu: false });
+  const fini = await svc.completeUpload(D, r1.fileId, { key: cle.toString('base64') });
+  if (avec120) {
+    const r3 = await svc.reserveUpload(D, corps({ clientRef: '1734567890123456_-42' }));
+    assert.deepStrictEqual(r3, { fileId: fini.id, completed: true });
+  }
+  // Terminé, le même contenu peut de nouveau être ajouté (rien n'est en cours).
+  await svc.reserveUpload(D, corps({ clientRef: 'apres' }));
+
+  // Un envoi en cours oublié depuis plus de 30 minutes ne bloque plus.
+  const vieux = crypto.createHash('sha256').update('double-2').digest('hex');
+  const r4 = await svc.reserveUpload(D, corps({ sourceFp: vieux, name: 'Vieux.jpg' }));
+  await refuse(svc.reserveUpload(D, corps({ sourceFp: vieux, name: 'Vieux.jpg' })), 'SAFEBOX_ALREADY_UPLOADING');
+  await pool.query(
+    'UPDATE safebox_blob b JOIN safebox_file f ON f.blob_id = b.id SET b.activity_at = DATE_SUB(NOW(), INTERVAL 31 MINUTE) WHERE f.id = ?',
+    [r4.fileId],
+  );
+  await svc.reserveUpload(D, corps({ sourceFp: vieux, name: 'Vieux.jpg' }));
+  if (!avec120) console.log('  (migration 120 absente : reprise par référence sans objet, refus du doublon vérifié)');
 });
 
 (async () => {
