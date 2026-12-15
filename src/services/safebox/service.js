@@ -1227,11 +1227,63 @@ function createSafeboxService({
     const quotaBytes = await quotaFor(alanyaID, settings);
     await ensureAccount(alanyaID);
 
-    const { fileId, blobId, blob } = await tx(async (conn) => {
-      // Verrou du compte : deux réservations simultanées ne dépassent pas l'espace.
+    const ref = R.normalizeClientRef(body.clientRef);
+    const empreinteCompte = empreinte ? sourceFingerprint(alanyaID, empreinte, env) : null;
+
+    const resultat = await tx(async (conn) => {
+      // Verrou du compte : deux réservations simultanées ne dépassent pas
+      // l'espace, et la seconde voit la première (doublons ci-dessous).
       await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
       const dossier = await liveFolder(conn, alanyaID, body.folderId);
       const { ext, famille } = R.assertFamily(dossier.root, nom, settings.extensions);
+
+      // 15/12/2026 : l'application ouverte et la tâche de fond d'Android
+      // pouvaient relancer le même envoi en même temps ; chacune réservait,
+      // et le fichier arrivait deux fois au coffre.
+      // 1. Le même envoi (même référence, même dossier, même taille) : sa
+      //    réservation en cours est rendue, ou il est signalé terminé.
+      if (ref) {
+        try {
+          const [[deja]] = await conn.query(
+            `SELECT f.id AS file_id, b.id AS blob_id, b.status, b.prefix, b.stored_bytes, b.block_size,
+                    b.block_count, b.preview_bytes
+               FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id
+              WHERE b.alanyaID = ? AND b.client_ref = ? AND f.folder_id = ? AND b.stored_bytes = ?
+                AND f.trashed_at IS NULL AND b.status IN ('pending', 'ready')
+              ORDER BY b.id DESC LIMIT 1`,
+            [alanyaID, ref, dossier.id, tailles.size],
+          );
+          if (deja) {
+            if (deja.status === 'ready') return { termine: true, fileId: Number(deja.file_id) };
+            await conn.query('UPDATE safebox_blob SET activity_at = NOW() WHERE id = ?', [deja.blob_id]);
+            return { reprise: true, fileId: Number(deja.file_id), blobId: Number(deja.blob_id), blob: deja };
+          }
+        } catch (e) {
+          if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 120 absente
+        }
+      }
+      // 2. Un AUTRE envoi du même contenu vers le même dossier, en cours depuis
+      //    peu : celui-ci est refusé (clés différentes : jamais mélangées).
+      //    Un ajout voulu dans un autre dossier ou un autre album passe.
+      if (empreinteCompte) {
+        try {
+          const [[enCours]] = await conn.query(
+            `SELECT f.id FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id
+              WHERE b.alanyaID = ? AND b.source_fp = ? AND b.status = 'pending' AND f.folder_id = ?
+                AND b.activity_at > DATE_SUB(NOW(), INTERVAL 30 MINUTE)
+              LIMIT 1`,
+            [alanyaID, empreinteCompte, dossier.id],
+          );
+          if (enCours) {
+            throw new SafeboxError('SAFEBOX_ALREADY_UPLOADING', 409, 'Ce fichier est déjà en cours d\'envoi', {
+              fileId: Number(enCours.id),
+            });
+          }
+        } catch (e) {
+          if (!sansMigration111(e)) throw e;
+        }
+      }
+
       const { usedBytes } = await usageOf(conn, alanyaID);
       const ajout = tailles.size + tailles.previewSize;
       if (!R.fitsQuota({ usedBytes, quotaBytes, addBytes: ajout })) {
@@ -1250,6 +1302,22 @@ function createSafeboxService({
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [alanyaID, dossier.id, b.insertId, nom, ext, mime, famille, tailles.originalSize, R.qualityCode(body)],
       );
+      // Empreinte et référence dans la même transaction (sous le verrou du
+      // compte) : une réservation simultanée les voit.
+      if (empreinteCompte) {
+        try {
+          await conn.query('UPDATE safebox_blob SET source_fp = ? WHERE id = ?', [empreinteCompte, b.insertId]);
+        } catch (e) {
+          if (!sansMigration111(e)) throw e;
+        }
+      }
+      if (ref) {
+        try {
+          await conn.query('UPDATE safebox_blob SET client_ref = ? WHERE id = ?', [ref, b.insertId]);
+        } catch (e) {
+          if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 120 absente
+        }
+      }
       return {
         fileId: f.insertId,
         blobId: b.insertId,
@@ -1259,20 +1327,29 @@ function createSafeboxService({
         },
       };
     });
+    if (resultat.termine) return { fileId: resultat.fileId, completed: true };
+    const { fileId, blobId, blob } = resultat;
+    if (resultat.reprise) {
+      const n = Number(blob.block_count);
+      const premiers = [];
+      for (let i = 1; i <= Math.min(n, C.BLOCK_URLS_PER_CALL); i += 1) premiers.push(i);
+      return {
+        fileId,
+        blockSize: Number(blob.block_size),
+        blockCount: n,
+        size: Number(blob.stored_bytes),
+        blocks: await signBlocks(storage, blob, premiers),
+        preview: await signPreview(storage, blob),
+        urlTtlSeconds: C.UPLOAD_URL_TTL_S,
+        resumed: true,
+      };
+    }
     const meta = R.normalizeMeta(body.meta);
     if (meta) {
       try {
         await db.query('UPDATE safebox_blob SET meta = ? WHERE id = ?', [JSON.stringify(meta), blobId]);
       } catch (e) {
         if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 104 absente : sans détails
-      }
-    }
-    if (empreinte) {
-      try {
-        await db.query('UPDATE safebox_blob SET source_fp = ? WHERE id = ?',
-          [sourceFingerprint(alanyaID, empreinte, env), blobId]);
-      } catch (e) {
-        if (!sansMigration111(e)) throw e;
       }
     }
 

@@ -411,6 +411,17 @@ function normalizeFamilies(raw) {
  * Empreinte de l'original envoyée par le téléphone (lot 10) : 64 caractères
  * hexadécimaux, ou null si absente. Mal formée : refusée.
  */
+/**
+ * Référence d'un envoi côté application (15/12/2026) : `<microsecondes>_<n>`
+ * aujourd'hui. Facultative ; une valeur inattendue est ignorée (null) plutôt
+ * que refusée, pour ne jamais bloquer un envoi.
+ */
+function normalizeClientRef(raw) {
+  if (typeof raw !== 'string') return null;
+  const ref = raw.trim();
+  return /^[A-Za-z0-9._:-]{1,64}$/.test(ref) ? ref : null;
+}
+
 function normalizeSourceFp(raw) {
   if (raw == null || raw === '') return null;
   const fp = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
@@ -460,6 +471,7 @@ module.exports = {
   freeName,
   parseId,
   decodeFileKey,
+  normalizeClientRef,
   fitsQuota,
   shareFileIds,
   batchSummary,
