@@ -1275,7 +1275,7 @@ function createSafeboxService({
             return { reprise: true, fileId: Number(deja.file_id), blobId: Number(deja.blob_id), blob: deja };
           }
         } catch (e) {
-          if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 120 absente
+          if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 122 absente
         }
       }
       // 2. Un AUTRE envoi du même contenu vers le même dossier, en cours depuis
@@ -1333,7 +1333,7 @@ function createSafeboxService({
         try {
           await conn.query('UPDATE safebox_blob SET client_ref = ? WHERE id = ?', [ref, b.insertId]);
         } catch (e) {
-          if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 120 absente
+          if (e.code !== 'ER_BAD_FIELD_ERROR') throw e; // migration 122 absente
         }
       }
       return {
