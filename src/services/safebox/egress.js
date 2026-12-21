@@ -366,7 +366,7 @@ function octetsLisibles(n) {
   return `${v} o`;
 }
 
-/** « le 1er janvier » : le jour de Douala où le compteur repart. */
+/** « le 1er janvier » : le jour de Douala où le compteur se réinitialise. */
 function dateDeReprise(resetsAt) {
   const l = new Date(new Date(resetsAt).getTime() + DOUALA_MS);
   const j = l.getUTCDate();
@@ -383,7 +383,7 @@ function alertMessage({ level, usedBytes, limitBytes, resetsAt }) {
   }
   return {
     title: 'Coffre-fort : 80 % de vos téléchargements du mois',
-    body: `${octetsLisibles(usedBytes)} téléchargés sur ${octetsLisibles(limitBytes)} ce mois-ci. Le compteur repart ${dateDeReprise(resetsAt)}.`,
+    body: `${octetsLisibles(usedBytes)} téléchargés sur ${octetsLisibles(limitBytes)} ce mois-ci. Le compteur se réinitialise ${dateDeReprise(resetsAt)}.`,
   };
 }
 

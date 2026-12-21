@@ -244,7 +244,7 @@ async function cas(nom, fn) {
     assert.strictEqual(octetsLisibles(350 * Mio), '350 Mo');
     const fin = doualaMonth(new Date('2026-12-21T12:00:00Z')).end;
     assert.match(alertMessage({ level: 80, usedBytes: 2.4 * Gio, limitBytes: 3 * Gio, resetsAt: fin }).body,
-      /^2,4 Go téléchargés sur 3 Go ce mois-ci\. Le compteur repart le 1er janvier\.$/);
+      /^2,4 Go téléchargés sur 3 Go ce mois-ci\. Le compteur se réinitialise le 1er janvier\.$/);
     assert.match(alertMessage({ level: 100, usedBytes: 3 * Gio, limitBytes: 3 * Gio, resetsAt: fin }).body,
       /le 1er janvier\. Vos propres fichiers restent disponibles\.$/);
   });
