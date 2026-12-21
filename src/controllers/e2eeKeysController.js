@@ -191,7 +191,22 @@ const getConversationDevices = async (req, res) => {
     const { e2eeSince } = await activerSiEligible(conversationID, {
       io: req.app.get('io'),
     });
-    res.json({ ...r, e2eeSince });
+    // Groupe chiffré : la version courante du trousseau. Le téléphone y lit
+    // qu'il doit chiffrer au format de groupe (une seule fois, sans
+    // enveloppe), pas pour chaque appareil.
+    let cleVersion = 0;
+    if (e2eeSince) {
+      try {
+        const [[c]] = await pool.execute(
+          'SELECT isGroup, cle_version FROM conversation WHERE conversID = ?',
+          [conversationID],
+        );
+        if (c && Number(c.isGroup) === 1) cleVersion = Number(c.cle_version) || 0;
+      } catch (e) {
+        if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+      }
+    }
+    res.json({ ...r, e2eeSince, ...(cleVersion > 0 ? { cleVersion } : {}) });
   } catch (e) {
     repondErreur(res, e, 'appareils de conversation');
   }

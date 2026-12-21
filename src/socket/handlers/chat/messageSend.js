@@ -24,6 +24,7 @@ const {
 } = require('./envelopeRouting');
 const { peutPublier } = require('../../../services/e2eeSettingsService');
 const { refusEnvoi, filChiffre } = require('../../../utils/e2eePolicy');
+const { refusChiffreGroupe } = require('../../../services/e2eeGroupe');
 const { getSenderIdentity } = require('../../../utils/senderIdentityCache');
 const { buildSentPayload } = require('../../../utils/sentMessagePayload');
 const { MEDIA_THUMB_SELECT } = require('../../../utils/messageThumbSql');
@@ -410,6 +411,15 @@ const messageSend = (io, socket) => {
       // qu'il a en mémoire, sans la redemander avant chaque message ; si elle
       // a vieilli, c'est ici qu'on le voit, et le refus porte la liste à jour
       // (voir `utils/conversationDevices`, `refusCouverture`).
+      // Groupe chiffré : un seul corps, à la version courante du trousseau.
+      if (chiffre) {
+        const refusG = await refusChiffreGroupe(conversationID, chiffre);
+        if (refusG) {
+          emitSendFailed(socket, { clientId, ...refusG });
+          return;
+        }
+      }
+
       if (chiffre && sendPolicy.isDirect) {
         const refus = await refusCouverture({
           conversationID,
@@ -605,7 +615,24 @@ const messageSend = (io, socket) => {
       acked = true;
       logMsgPath(clientId, 'sender_ack_emit', t0);
 
-      if (chiffre) {
+      if (chiffre && chiffre.groupe) {
+        // Groupe chiffré : le MÊME corps pour tous, sans enveloppe. Les autres
+        // appareils de l'expéditeur le reçoivent aussi (ils ont la clé).
+        if (!silentDrop) {
+          const body = {
+            ct: chiffre.body.toString('base64'),
+            nonce: chiffre.nonce.toString('base64'),
+            senderAppareilId: chiffre.emetteurAppareilId,
+            cleVersion: chiffre.groupe.version,
+          };
+          socket.to(`user_${senderID}`).emit('message:sent', { ...payload, body });
+          if (participants.length > 0) {
+            io.to(participants.map((p) => `user_${p.alanyaID}`))
+              .emit('message:received', { ...payload, body });
+          }
+          logMsgPath(clientId, 'recipient_emit', t0);
+        }
+      } else if (chiffre) {
         // Une émission par appareil : le corps est commun mais la clé de
         // contenu est scellée séparément pour chacun. Voir `envelopeRouting`.
         //

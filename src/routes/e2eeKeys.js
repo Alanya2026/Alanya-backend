@@ -188,4 +188,52 @@ router.get('/devices', auth, requireE2ee, getConversationDevices);
  */
 router.get('/en-attente', auth, requireE2ee, getEnAttente);
 
+// ── Groupes chiffrés : le trousseau (voir services/e2eeGroupe.js) ──
+const g = require('../controllers/e2eeGroupeController');
+
+/**
+ * @swagger
+ * /api/e2ee/groupes/{id}:
+ *   get:
+ *     summary: État du chiffrement d'un groupe (version, rôle, appareils des membres)
+ *     tags: [E2EE]
+ */
+router.get('/groupes/:id', auth, requireE2ee, g.getEtat);
+
+/**
+ * @swagger
+ * /api/e2ee/groupes/{id}/activer:
+ *   post:
+ *     summary: Chiffre le groupe (administrateur, définitif) et crée la version 1
+ *     tags: [E2EE]
+ */
+router.post('/groupes/:id/activer', auth, requireE2ee, g.postActiver);
+
+/**
+ * @swagger
+ * /api/e2ee/groupes/{id}/versions:
+ *   post:
+ *     summary: "Réserve la version suivante du trousseau (administrateur). Corps : { attendue, motif: EXCLUSION|MANUEL }"
+ *     tags: [E2EE]
+ */
+router.post('/groupes/:id/versions', auth, requireE2ee, g.postVersion);
+
+/**
+ * @swagger
+ * /api/e2ee/groupes/{id}/boites:
+ *   put:
+ *     summary: "Dépose le trousseau scellé pour des appareils membres. Corps : { boites: [{ appareilId, versionMax, corps }] }"
+ *     tags: [E2EE]
+ */
+router.put('/groupes/:id/boites', auth, requireE2ee, g.putBoites);
+
+/**
+ * @swagger
+ * /api/e2ee/boites:
+ *   get:
+ *     summary: Les boîtes de trousseau de cet appareil (tous ses groupes, ou ?conversationID=)
+ *     tags: [E2EE]
+ */
+router.get('/boites', auth, requireE2ee, g.getBoites);
+
 module.exports = router;

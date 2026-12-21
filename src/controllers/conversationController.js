@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { oublierMembre } = require('../services/e2eeGroupe');
 const { materializeForUser } = require('../services/broadcastService');
 const { markConversationReadBy } = require('../utils/readReceiptUtils');
 const { getBlockPair, maskPresenceIfBlocked } = require('../utils/blockUtils');
@@ -502,6 +503,7 @@ const deleteConversation = async (req, res, next) => {
 
     await pool.execute('DELETE FROM conv_participants WHERE conversID = ? AND alanyaID = ?', [id, alanyaID]);
     invalidateConversationParticipants(Number(id));
+    await oublierMembre(Number(id), alanyaID);
     {
       const ioLeave = req.app.get('io');
       if (ioLeave) {
@@ -1117,6 +1119,7 @@ const removeParticipant = async (req, res, next) => {
       'DELETE FROM conv_participants WHERE conversID = ? AND alanyaID = ?',
       [conversID, targetId],
     );
+    await oublierMembre(Number(conversID), targetId);
     // Trace du retrait : sans elle, l'exclu reviendrait seul par le lien
     // d'invitation (même faille que celle fermée sur addParticipants).
     await groupInvite.noterRetrait(conversID, targetId, Number(alanyaID));
@@ -1259,6 +1262,7 @@ const leaveGroup = async (req, res, next) => {
 
     await pool.execute('DELETE FROM conv_participants WHERE conversID = ? AND alanyaID = ?', [id, alanyaID]);
     invalidateConversationParticipants(Number(id));
+    await oublierMembre(Number(id), alanyaID);
     {
       const ioLeave = req.app.get('io');
       if (ioLeave) {
@@ -1420,6 +1424,7 @@ const batchDeleteConversations = async (req, res) => {
        WHERE alanyaID = ? AND conversID IN (${placeholders})`,
       [alanyaID, ...ids]
     );
+    for (const cid of ids) await oublierMembre(Number(cid), alanyaID, conn);
 
     const [orphans] = await conn.execute(
       `SELECT c.conversID
