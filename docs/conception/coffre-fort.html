@@ -668,6 +668,7 @@
       <h3>Ce qui limite la dépense</h3>
       <ul class="plain">
         <li><strong>Le serveur ne relaie aucun octet</strong> : pas de bande passante du VPS.</li>
+        <li><strong>Deux fournisseurs possibles</strong> (21/12, migration 121) : l'admin choisit où vont les nouveaux fichiers (tout chez MEGA, tout chez Cloudflare R2, ou répartis par compte en pourcentage), avec un plafond par fournisseur. Chaque fichier reste chez celui où il a été déposé ; son préfixe le dit (<code>r2:u/…</code> chez Cloudflare). Cloudflare reste grisé tant que le serveur n'a pas les clés d'un espace réservé au coffre (<code>SAFEBOX_R2_*</code>), jamais celles des médias de discussion. Les applications ne changent pas.</li>
         <li><strong>Un fichier à plusieurs endroits, ou gardé par plusieurs inscrits, n'est stocké qu'une fois</strong> chez MEGA.</li>
         <li><strong>La sortie de données est bornée</strong> par le budget de sortie (13/12). L'admin affiche les octets remis sur 24 heures et 30 jours, une estimation : le compteur réel est celui du compte MEGA, à rapprocher pour régler les seuils.</li>
         <li><strong>HD présélectionné</strong> quand l'Original ne tient pas : une galerie de 24 Go en Original tient en environ 3 Go en HD.</li>

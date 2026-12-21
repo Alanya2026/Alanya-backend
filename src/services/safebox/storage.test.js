@@ -10,7 +10,9 @@ const {
   DeleteObjectsCommand,
   DeleteObjectCommand,
 } = require('@aws-sdk/client-s3');
-const { createStorage, configFrom } = require('./storage');
+const {
+  createStorage, configFrom, createRouter, r2ConfigFrom, providerOf,
+} = require('./storage');
 
 let ok = 0;
 const test = async (nom, fn) => {
@@ -108,6 +110,72 @@ function fauxClient({ objets = [], page = 1000, refuseGroupe = false } = {}) {
     assert.strictEqual(cfg.endpoint, 'https://s3.eu-luxembourg-1.megas4.com');
     assert.strictEqual(cfg.region, 'eu-luxembourg-1');
     assert.strictEqual(configFrom({ ...cfg, MEGA_S4_ENDPOINT: 'x', MEGA_S4_BUCKET: '' }), null);
+  });
+
+  // ── Aiguilleur MEGA / Cloudflare (21/12/2026) ─────────────────────────────
+  function fauxStore(nom) {
+    const objets = new Map();
+    const appels = [];
+    return {
+      objets,
+      appels,
+      uploadUrl: async (key) => { appels.push(['up', key]); return `https://${nom}/put/${key}`; },
+      downloadUrl: async (key) => { appels.push(['get', key]); return `https://${nom}/get/${key}`; },
+      getSmall: async (key) => { appels.push(['small', key]); return Buffer.from(nom); },
+      list: async (prefix) => [...objets].filter(([k]) => k.startsWith(prefix)).map(([key, size]) => ({ key, size })),
+      listPage: async (prefix) => ({
+        objects: [...objets].filter(([k]) => k.startsWith(prefix)).map(([key, size]) => ({ key, size })),
+        next: undefined,
+      }),
+      removeKeys: async (keys) => { appels.push(['rm', keys]); for (const k of keys) objets.delete(k); },
+      removePrefix: async (prefix) => { appels.push(['rmp', prefix]); return 0; },
+    };
+  }
+
+  await test('aiguilleur : la marque r2: envoie chez Cloudflare, sans être écrite chez lui', async () => {
+    const mega = fauxStore('mega');
+    const r2 = fauxStore('r2');
+    const st = createRouter({ mega, r2 });
+    assert.strictEqual(await st.uploadUrl('u/a/b/00001', 10, 60), 'https://mega/put/u/a/b/00001');
+    assert.strictEqual(await st.uploadUrl('r2:u/a/b/00001', 10, 60), 'https://r2/put/u/a/b/00001');
+    assert.strictEqual(await st.downloadUrl('r2:u/a/b/apercu', 60), 'https://r2/get/u/a/b/apercu');
+    assert.strictEqual(String(await st.getSmall('r2:u/a/b/apercu', 10)), 'r2');
+    await st.removePrefix('r2:u/a/b/');
+    assert.deepStrictEqual(r2.appels.at(-1), ['rmp', 'u/a/b/']);
+    assert.strictEqual(providerOf('r2:u/x/'), 'r2');
+    assert.strictEqual(providerOf('u/x/'), 'mega');
+  });
+
+  await test('aiguilleur : les listes rendent les clés marquées, la suppression groupe par fournisseur', async () => {
+    const mega = fauxStore('mega');
+    const r2 = fauxStore('r2');
+    mega.objets.set('u/a/m/00001', 5);
+    r2.objets.set('u/a/c/00001', 7);
+    const st = createRouter({ mega, r2 });
+    assert.deepStrictEqual((await st.list('r2:u/a/c/')).map((o) => o.key), ['r2:u/a/c/00001']);
+    assert.deepStrictEqual((await st.listPage('r2:u/', undefined)).objects.map((o) => o.key), ['r2:u/a/c/00001']);
+    assert.deepStrictEqual((await st.listPage('u/', undefined)).objects.map((o) => o.key), ['u/a/m/00001']);
+    await st.removeKeys(['u/a/m/00001', 'r2:u/a/c/00001']);
+    assert.strictEqual(mega.objets.size, 0);
+    assert.strictEqual(r2.objets.size, 0);
+    assert.deepStrictEqual(st.roots(), ['u/', 'r2:u/']);
+  });
+
+  await test('aiguilleur : Cloudflare non configuré → 503, et une seule racine à relire', async () => {
+    const st = createRouter({ mega: fauxStore('mega'), r2: null });
+    assert.strictEqual(st.configured('r2'), false);
+    assert.deepStrictEqual(st.roots(), ['u/']);
+    await assert.rejects(st.downloadUrl('r2:u/a/b/00001', 60), (e) => e.code === 'SAFEBOX_UNAVAILABLE' && e.status === 503);
+  });
+
+  await test('Cloudflare du coffre : ses propres réglages, jamais ceux des médias (R2_*)', async () => {
+    assert.strictEqual(r2ConfigFrom({ R2_ENDPOINT: 'x', R2_BUCKET: 'alanyaprivate', R2_KEY_ID: 'k', R2_APP_KEY: 's' }), null);
+    const cfg = r2ConfigFrom({
+      SAFEBOX_R2_ENDPOINT: 'abc.r2.cloudflarestorage.com/', SAFEBOX_R2_BUCKET: 'coffre',
+      SAFEBOX_R2_KEY_ID: 'k', SAFEBOX_R2_SECRET: 's',
+    });
+    assert.strictEqual(cfg.endpoint, 'https://abc.r2.cloudflarestorage.com');
+    assert.strictEqual(cfg.region, 'auto');
   });
 
   console.log(`safebox/storage : ${ok} tests passés`);

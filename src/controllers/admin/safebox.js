@@ -14,6 +14,8 @@ const pool = require('../../config/db');
 const { fail, failInternal } = require('../../utils/apiError');
 const { FAMILIES } = require('../../constants/safebox');
 const { getSafeboxSettings, invalidateSafeboxSettings } = require('../../services/safebox/settings');
+const { storageConfigured, r2Configured } = require('../../services/safebox/storage');
+const { providerUsage } = require('../../services/safebox/providers');
 
 const Gio = 1024 ** 3;
 
@@ -36,6 +38,10 @@ function parseSafeboxSettingsPatch(body) {
     egress_sender_daily_bytes: [0, 100 * 1024 * Gio],
     egress_sender_daily_bytes_plus: [0, 100 * 1024 * Gio],
     egress_personal_quota_factor: [0, 1000], // migration 119
+    // Fournisseurs (migration 121) ; plafonds en octets, 0 = sans plafond.
+    storage_r2_percent: [0, 100],
+    storage_mega_cap_bytes: [0, 1024 * 1024 * Gio],
+    storage_r2_cap_bytes: [0, 1024 * 1024 * Gio],
   };
   for (const [cle, [min, max]] of Object.entries(bornes)) {
     if (src[cle] === undefined) continue;
@@ -44,6 +50,12 @@ function parseSafeboxSettingsPatch(body) {
       return { ok: false, message: `${cle} doit être un entier entre ${min} et ${max}` };
     }
     value[cle] = n;
+  }
+  if (src.storage_mode !== undefined) {
+    if (!['mega', 'r2', 'split'].includes(src.storage_mode)) {
+      return { ok: false, message: 'storage_mode : mega, r2 ou split' };
+    }
+    value.storage_mode = src.storage_mode;
   }
   if (src.extensions !== undefined) {
     if (src.extensions === null) {
@@ -165,6 +177,23 @@ const getSafeboxAdmin = async (req, res) => {
     } catch (e) {
       if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
     }
+    // Par fournisseur : ce qui y est stocké (le préfixe du blob le dit) et ce
+    // qui en est sorti sur 30 jours (budget de sortie, migration 118).
+    const usage = await providerUsage(pool);
+    let sortiesParFournisseur = null;
+    try {
+      const [lignes] = await pool.query(
+        `SELECT IF(b.prefix LIKE 'r2:%', 'r2', 'mega') AS p, COALESCE(SUM(e.bytes), 0) AS octets
+           FROM safebox_egress e JOIN safebox_blob b ON b.id = e.blob_id
+          WHERE e.created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+          GROUP BY p`,
+      );
+      sortiesParFournisseur = { mega: 0, r2: 0 };
+      for (const l of lignes) sortiesParFournisseur[l.p] = nombre(l.octets);
+    } catch (e) {
+      if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
+    }
+    const configures = { mega: storageConfigured(process.env), r2: r2Configured(process.env) };
     const reglages = await getSafeboxSettings();
     res.json({
       totals: {
@@ -181,6 +210,12 @@ const getSafeboxAdmin = async (req, res) => {
         egressBytes30d: sortie.egress30d,
       },
       lost: perdus ? perdus.items : null,
+      providers: Object.fromEntries(['mega', 'r2'].map((p) => [p, {
+        configured: configures[p],
+        bytes: usage[p].bytes,
+        blobs: usage[p].blobs,
+        egressBytes30d: sortiesParFournisseur ? sortiesParFournisseur[p] : null,
+      }])),
       byFamily: Object.fromEntries(FAMILIES.map((r) => {
         const l = familles.find((x) => x.family === r);
         return [r, { files: nombre(l?.fichiers), bytes: nombre(l?.octets) }];
@@ -203,6 +238,10 @@ const getSafeboxAdmin = async (req, res) => {
         egressSenderDailyBytes: reglages.egressSenderDailyBytes,
         egressSenderDailyBytesPlus: reglages.egressSenderDailyBytesPlus,
         egressPersonalQuotaFactor: reglages.egressPersonalQuotaFactor,
+        storageMode: reglages.storageMode,
+        storageR2Percent: reglages.storageR2Percent,
+        storageMegaCapBytes: reglages.storageMegaCapBytes,
+        storageR2CapBytes: reglages.storageR2CapBytes,
         extensions: reglages.extensions,
         lastReconcileAt: reglages.lastReconcileAt,
       },
@@ -220,6 +259,12 @@ const getSafeboxAdmin = async (req, res) => {
 const updateSafeboxSettings = async (req, res) => {
   const parsed = parseSafeboxSettingsPatch(req.body);
   if (!parsed.ok) return fail(res, 400, 'VALIDATION_FAILED', parsed.message);
+  // Verrou de Cloudflare : sans les clés d'un espace réservé au coffre sur le
+  // serveur, ni « Cloudflare » ni « Répartir » ne peuvent être choisis.
+  if (['r2', 'split'].includes(parsed.value.storage_mode) && !r2Configured(process.env)) {
+    return fail(res, 409, 'SAFEBOX_PROVIDER_NOT_CONFIGURED',
+      "Cloudflare n'est pas configuré pour le coffre : poser SAFEBOX_R2_* sur le serveur, puis redémarrer");
+  }
   try {
     const cols = Object.keys(parsed.value);
     const valeurs = cols.map((c) => (c === 'extensions' && parsed.value[c] !== null
@@ -234,7 +279,7 @@ const updateSafeboxSettings = async (req, res) => {
     return getSafeboxAdmin(req, res);
   } catch (error) {
     if (error.code === 'ER_BAD_FIELD_ERROR') {
-      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118 et 119 avant de régler le budget de sortie');
+      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118, 119 et 121 avant de régler le coffre');
     }
     console.error('[Admin] updateSafeboxSettings :', error);
     return failInternal(res);

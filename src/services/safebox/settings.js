@@ -24,6 +24,10 @@ function normalize(row) {
     egressSenderDailyBytes: Number(r.egress_sender_daily_bytes),
     egressSenderDailyBytesPlus: Number(r.egress_sender_daily_bytes_plus),
     egressPersonalQuotaFactor: Number(r.egress_personal_quota_factor),
+    storageMode: ['mega', 'r2', 'split'].includes(r.storage_mode) ? r.storage_mode : 'mega',
+    storageR2Percent: Math.min(100, Math.max(0, Number(r.storage_r2_percent) || 0)),
+    storageMegaCapBytes: Number(r.storage_mega_cap_bytes) || 0,
+    storageR2CapBytes: Number(r.storage_r2_cap_bytes) || 0,
     extensions: extensionsFrom(r.extensions),
     lastReconcileAt: r.last_reconcile_at ? new Date(r.last_reconcile_at) : null,
   };

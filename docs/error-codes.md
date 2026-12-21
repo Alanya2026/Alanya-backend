@@ -265,6 +265,8 @@ L'application les traduira au lot 2 ; d'ici là, le repli lié au statut s'appli
 | `SAFEBOX_FILE_EGRESS_LIMIT` | 429 | Budget de sortie du fichier atteint sur 24 h glissantes (`egress_file_factor` × sa taille, au moins `egress_file_floor_bytes`, migration 118) ; `limitBytes` et `retryAt` (ISO) joints. Vaut aussi pour une copie gardée depuis un partage. Ce qu'on a déposé soi-même n'y entre jamais (seulement dans le budget personnel) |
 | `SAFEBOX_PERSONAL_EGRESS_LIMIT` | 429 | Ce compte a beaucoup téléchargé sur 24 h glissantes, tout compris (ses propres fichiers, ses copies gardées, les partages reçus) : au plus `egress_personal_quota_factor` × l'espace de son coffre (migration 119) ; `limitBytes` et `retryAt` joints |
 | `SAFEBOX_SENDER_EGRESS_LIMIT` | 429 | Les partages de cet expéditeur ont fait sortir leur budget du jour (`egress_sender_daily_bytes`, ou `_plus` avec Alanya Plus) ; `limitBytes`, `retryAt`, `senderPlus` joints |
+| `SAFEBOX_STORAGE_FULL` | 503 | Les fournisseurs du coffre (MEGA, Cloudflare) ont atteint leur plafond réglé dans l'admin (migration 121) : aucun nouveau fichier n'est accepté avant qu'un plafond soit relevé |
+| `SAFEBOX_PROVIDER_NOT_CONFIGURED` | 409 | Admin : « Cloudflare » ou « Répartir » choisi alors que le serveur n'a pas les clés de l'espace Cloudflare du coffre (`SAFEBOX_R2_*`) |
 | `SAFEBOX_FILE_LOST` | 410 | Le contenu du fichier a disparu chez MEGA (rapprochement hebdomadaire, migration 106) : l'application affiche « Fichier endommagé », rien ne se récupère |
 
 ## Codes venus du socket, pas de HTTP
@@ -348,7 +350,7 @@ correctif — un code non traduit ne fait rien afficher de brut.
 - `SAFEBOX_INVALID_CIPHER` · `SAFEBOX_INVALID_FINGERPRINT` · `SAFEBOX_INVALID_KEY` · `SAFEBOX_INVALID_MOVE`
 - `SAFEBOX_INVALID_NAME` · `SAFEBOX_INVALID_NOTE` · `SAFEBOX_INVALID_SIZE` · `SAFEBOX_NAME_TAKEN`
 - `SAFEBOX_NOT_FOUND` · `SAFEBOX_NOTE_TOO_LONG` · `SAFEBOX_NOTE_UNAVAILABLE` · `SAFEBOX_QUOTA_EXCEEDED` · `SAFEBOX_ROOT_LOCKED`
-- `SAFEBOX_PERSONAL_EGRESS_LIMIT` · `SAFEBOX_SENDER_EGRESS_LIMIT` · `SAFEBOX_SHARE_INVALID` · `SAFEBOX_SHARE_ITEM_REQUIRED` · `SAFEBOX_SHARE_REVOKED` · `SAFEBOX_SHARE_TOO_MANY` · `SAFEBOX_TOO_DEEP`
+- `SAFEBOX_PERSONAL_EGRESS_LIMIT` · `SAFEBOX_PROVIDER_NOT_CONFIGURED` · `SAFEBOX_SENDER_EGRESS_LIMIT` · `SAFEBOX_SHARE_INVALID` · `SAFEBOX_SHARE_ITEM_REQUIRED` · `SAFEBOX_SHARE_REVOKED` · `SAFEBOX_SHARE_TOO_MANY` · `SAFEBOX_STORAGE_FULL` · `SAFEBOX_TOO_DEEP`
 - `SAFEBOX_UNAVAILABLE` · `SAFEBOX_UPLOAD_INCOMPLETE` · `SAFEBOX_WRONG_FAMILY`
 - `SCAN_SECRET_REQUIRED` · `SEARCH_QUERY_REQUIRED` · `SENDER_ID_REQUIRED`
 - `SERVER_ERROR` · `SERVICE_UNAVAILABLE` · `SESSION_ALREADY_HANDLED`

@@ -46,6 +46,7 @@ const { createSafeboxService } = require('./service');
 const { normalize } = require('./settings');
 const { runSafeboxPurge, collectOrphans, reconcile, reconcileFull } = require('./purge');
 const { encryptPreview } = require('./cipher');
+const { createRouter } = require('./storage');
 const { resolveSafeboxShareFields } = require('../../utils/safeboxShareMessage');
 const { SafeboxError } = require('./errors');
 const { Mio, BLOCK_BYTES } = require('../../constants/safebox');
@@ -1435,6 +1436,78 @@ test('double envoi (15/12/2026) : même envoi repris, autre envoi du même conte
   );
   await svc.reserveUpload(D, corps({ sourceFp: vieux, name: 'Vieux.jpg' }));
   if (!avec120) console.log('  (migration 120 absente : reprise par référence sans objet, refus du doublon vérifié)');
+});
+
+test('deux fournisseurs (21/12/2026) : Cloudflare verrouillé sans clés, choisi avec, chaque ménage au bon endroit', async () => {
+  // MEGA = le faux stockage des autres étapes (le rapprochement relit tout le
+  // coffre de test) ; Cloudflare = un second faux, à son propre hôte.
+  const cf = fauxStockage();
+  cf.uploadUrl = async (key, size) => `https://cf.test/put/${key}?size=${size}`;
+  cf.downloadUrl = async (key) => `https://cf.test/get/${key}`;
+  const routeur = (avecCles) => createRouter({ mega: stockage, r2: avecCles ? cf : null });
+  const reg = (extra) => normalize({ base_quota_bytes: 50 * Mio, max_folders: 8, max_depth: 5, ...extra });
+  const service = (st, r) => createSafeboxService({
+    db: pool, getStorage: () => st, env, getSettings: async () => r, trashDays: async () => 30,
+    spaceFor: async (id, x) => ({ quotaBytes: x.baseQuotaBytes, maxFileBytes: x.maxFileBytes, plus: false }),
+  });
+  const deposerChez = (store, hote, reserve) => {
+    const prefix = reserve.blocks[0].url.replace(`https://${hote}/put/`, '').replace(/\d{5}\?size=\d+$/, '');
+    for (let n = 1; n <= reserve.blockCount; n += 1) {
+      const t = n < reserve.blockCount ? reserve.blockSize : reserve.size - (reserve.blockCount - 1) * reserve.blockSize;
+      store.objets.set(`${prefix}${String(n).padStart(5, '0')}`, t);
+    }
+    return prefix;
+  };
+  const prefixeEnBase = async (fileId) => (await pool.query(
+    'SELECT b.prefix FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id WHERE f.id = ?', [fileId],
+  ))[0][0].prefix;
+  const U = await compte('fournisseurs');
+  const sansCles = service(routeur(false), reg({ storage_mode: 'r2' }));
+  const racines = Object.fromEntries((await sansCles.overview(U)).roots.map((r) => [r.root, r.id]));
+  const envoi = (svcX, name) => svcX.reserveUpload(U, { folderId: racines.documents, name, size: 20, plainSize: 20, cipherFormat: 'E2C1' });
+
+  // 1. Réglé sur Cloudflare mais sans ses clés : tout reste chez MEGA.
+  const r1 = await envoi(sansCles, 'mega.pdf');
+  assert.ok(r1.blocks[0].url.startsWith('https://s4.test/put/u/'));
+  assert.ok((await prefixeEnBase(r1.fileId)).startsWith('u/'));
+
+  // 2. Avec les clés : chez Cloudflare. Le préfixe en base porte la marque,
+  //    l'objet chez Cloudflare non.
+  const avec = service(routeur(true), reg({ storage_mode: 'r2' }));
+  const r2 = await envoi(avec, 'cloudflare.pdf');
+  assert.ok(r2.blocks[0].url.startsWith('https://cf.test/put/u/'), r2.blocks[0].url);
+  const objet = deposerChez(cf, 'cf.test', r2);
+  const fichier = await avec.completeUpload(U, r2.fileId, { key: cle.toString('base64') });
+  const prefixe = await prefixeEnBase(fichier.id);
+  assert.strictEqual(prefixe, `r2:${objet}`);
+  assert.ok((await avec.downloadFile(U, fichier.id)).blocks[0].url.startsWith('https://cf.test/get/u/'));
+
+  // 3. Clés retirées : le fichier ne se lit plus (503), mais le rapprochement
+  //    ne le déclare pas perdu (Cloudflare n'a pas été relu).
+  await refuse(sansCles.downloadFile(U, fichier.id), 'SAFEBOX_UNAVAILABLE');
+  const [[avant]] = await pool.query('SELECT id FROM safebox_blob WHERE prefix = ?', [prefixe]);
+  await reconcileFull(pool, routeur(false), { alertFloor: 5000, trigger: 'manual' });
+  assert.strictEqual((await pool.query('SELECT lost_at FROM safebox_blob WHERE id = ?', [avant.id]))[0][0].lost_at, null);
+
+  // 4. Avec les clés, le rapprochement relit Cloudflare : le fichier est
+  //    entier, un objet orphelin ancien y est supprimé.
+  cf.objets.set('u/inconnu/orphelin/00001', 9);
+  cf.ages.set('u/inconnu/orphelin/00001', new Date(Date.now() - 5 * 86_400_000));
+  const r = await reconcileFull(pool, routeur(true), { alertFloor: 5000, trigger: 'manual' });
+  assert.ok(r.supprimes >= 1);
+  assert.ok(!cf.objets.has('u/inconnu/orphelin/00001'));
+  assert.strictEqual((await pool.query('SELECT lost_at FROM safebox_blob WHERE id = ?', [avant.id]))[0][0].lost_at, null);
+
+  // 5. Corbeille vidée : les blocs partent de chez Cloudflare.
+  await avec.trashFile(U, fichier.id);
+  await avec.emptyTrash(U);
+  assert.ok(![...cf.objets.keys()].some((k) => k.startsWith(objet)), 'blocs supprimés chez Cloudflare');
+
+  // 6. Répartir à 0 % : MEGA ; plafond Cloudflare atteint : MEGA prend la main.
+  const zero = service(routeur(true), reg({ storage_mode: 'split', storage_r2_percent: 0 }));
+  assert.ok((await envoi(zero, 'zero.pdf')).blocks[0].url.startsWith('https://s4.test/'));
+  const plein = service(routeur(true), reg({ storage_mode: 'r2', storage_r2_cap_bytes: 1 }));
+  assert.ok((await envoi(plein, 'plein.pdf')).blocks[0].url.startsWith('https://s4.test/'));
 });
 
 (async () => {
