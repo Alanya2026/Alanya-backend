@@ -52,6 +52,8 @@ const ACTIONS = {
   'PUT /users/:id/role': { action: 'users.role', targetType: 'user', param: 'id' },
   'PUT /users/:id/socle': { action: 'users.socle', targetType: 'user', param: 'id' },
   'PUT /users/:id/phone': { action: 'users.phone', targetType: 'user', param: 'id' },
+  // Code PIN du coffre retiré pour un inscrit qui a perdu son e-mail (21/12/2026).
+  'DELETE /users/:id/safebox/pin': { action: 'safebox.pin_disable', targetType: 'user', param: 'id' },
 
   // Contenus
   'DELETE /groups/:id': { action: 'groups.delete', targetType: 'group', param: 'id' },

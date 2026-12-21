@@ -264,6 +264,16 @@ L'application les traduira au lot 2 ; d'ici là, le repli lié au statut s'appli
 | `SAFEBOX_INVALID_NOTE` | 400 | Texte de commentaire qui n'est pas une chaîne |
 | `SAFEBOX_FILE_EGRESS_LIMIT` | 429 | Budget de sortie du fichier atteint sur 24 h glissantes (`egress_file_factor` × sa taille, au moins `egress_file_floor_bytes`, migration 118) ; `limitBytes` et `retryAt` (ISO) joints. Vaut aussi pour une copie gardée depuis un partage. Ce qu'on a déposé soi-même n'y entre jamais (seulement dans le budget personnel) |
 | `SAFEBOX_PERSONAL_EGRESS_LIMIT` | 429 | Ce compte a atteint sa limite du jour, tout compris (ses propres fichiers, ses copies gardées, les partages reçus) : au plus `egress_personal_quota_factor` × l'espace de son coffre (migration 119), depuis minuit à Douala (avant le 21/12/2026 : 24 h glissantes) ; `limitBytes`, `usedBytes` et `retryAt` (minuit suivant) joints |
+| `SAFEBOX_LOCKED` | 423 | Coffre protégé par un code PIN (migration 124) et cet appareil n'a pas de déverrouillage valable (en-tête `X-Safebox-Unlock` absent, périmé, d'un autre appareil ou d'avant un changement de PIN) : afficher l'écran du code |
+| `SAFEBOX_PIN_INVALID` | 400 | Le code PIN doit faire exactement 6 chiffres |
+| `SAFEBOX_PIN_WRONG` | 403 | Code PIN incorrect ; `attemptsLeft` (avant une attente), `lockedUntil` (ISO, ou null), `emailOnly` joints |
+| `SAFEBOX_PIN_BLOCKED` | 423 | Trop d'essais : attendre `lockedUntil`, ou, si `emailOnly`, passer par « Code PIN oublié » (au 10e essai raté) |
+| `SAFEBOX_PIN_EXISTS` | 409 | Un code PIN protège déjà ce coffre (le changer, pas l'activer) |
+| `SAFEBOX_PIN_NOT_SET` | 404 | Aucun code PIN sur ce coffre |
+| `SAFEBOX_PIN_EMAIL_REQUIRED` | 409 | Pas d'adresse e-mail sur le compte : impossible d'activer le PIN (ni d'en recevoir un code) |
+| `SAFEBOX_PIN_CODE_WRONG` | 400 | Code reçu par e-mail incorrect ; `attemptsLeft` joint (5 essais par code) |
+| `SAFEBOX_PIN_CODE_EXPIRED` | 410 | Code e-mail périmé (10 minutes), déjà utilisé ou à bout d'essais : en demander un nouveau |
+| `SAFEBOX_PIN_CODE_LIMIT` | 429 | Plus de 3 codes demandés dans l'heure ; `retryAt` joint |
 | `SAFEBOX_MONTHLY_EGRESS_LIMIT` | 429 | Ce compte a atteint sa limite du mois (`egress_monthly_factor` × l'espace offert de son coffre, mois calendaire à Douala, migration 123) ; partages reçus et copies gardées refusés, ses propres fichiers jamais ; `limitBytes`, `usedBytes`, `resetsAt` et `retryAt` (le 1er du mois suivant à minuit) joints |
 | `SAFEBOX_DOWNLOAD_LIMIT` | 429 | Cette personne a déjà téléchargé ce partage `share_downloads_per_day` fois aujourd'hui (minuit à Douala ; une reprise dans les 2 h ne compte pas ; jamais pour l'expéditeur). Retiré le 05/11/2026, de retour le 21/12/2026 ; `limit` et `retryAt` (minuit suivant) joints |
 | `SAFEBOX_SENDER_EGRESS_LIMIT` | 429 | Les partages de cet expéditeur ont fait sortir leur budget du jour (`egress_sender_daily_bytes`, ou `_plus` avec Alanya Plus) ; `limitBytes`, `retryAt`, `senderPlus` joints. Éteint (0) par la migration 123 : on compte chez celui qui télécharge |
@@ -350,9 +360,9 @@ correctif — un code non traduit ne fait rien afficher de brut.
 - `RESERVED_BRAND_NAME` · `ROOM_ENDED`
 - `SAFEBOX_DOWNLOAD_LIMIT` · `SAFEBOX_FILE_EGRESS_LIMIT` · `SAFEBOX_FILE_LOST` · `SAFEBOX_FILE_TOO_LARGE` · `SAFEBOX_FOLDER_LIMIT` · `SAFEBOX_INVALID_BLOCKS`
 - `SAFEBOX_INVALID_CIPHER` · `SAFEBOX_INVALID_FINGERPRINT` · `SAFEBOX_INVALID_KEY` · `SAFEBOX_INVALID_MOVE`
-- `SAFEBOX_INVALID_NAME` · `SAFEBOX_INVALID_NOTE` · `SAFEBOX_INVALID_SIZE` · `SAFEBOX_NAME_TAKEN`
+- `SAFEBOX_INVALID_NAME` · `SAFEBOX_INVALID_NOTE` · `SAFEBOX_INVALID_SIZE` · `SAFEBOX_LOCKED` · `SAFEBOX_NAME_TAKEN`
 - `SAFEBOX_NOT_FOUND` · `SAFEBOX_NOTE_TOO_LONG` · `SAFEBOX_NOTE_UNAVAILABLE` · `SAFEBOX_QUOTA_EXCEEDED` · `SAFEBOX_ROOT_LOCKED`
-- `SAFEBOX_MONTHLY_EGRESS_LIMIT` · `SAFEBOX_PERSONAL_EGRESS_LIMIT` · `SAFEBOX_PROVIDER_NOT_CONFIGURED` · `SAFEBOX_SENDER_EGRESS_LIMIT` · `SAFEBOX_SHARE_INVALID` · `SAFEBOX_SHARE_ITEM_REQUIRED` · `SAFEBOX_SHARE_REVOKED` · `SAFEBOX_SHARE_TOO_MANY` · `SAFEBOX_STORAGE_FULL` · `SAFEBOX_TOO_DEEP`
+- `SAFEBOX_MONTHLY_EGRESS_LIMIT` · `SAFEBOX_PERSONAL_EGRESS_LIMIT` · `SAFEBOX_PIN_BLOCKED` · `SAFEBOX_PIN_CODE_EXPIRED` · `SAFEBOX_PIN_CODE_LIMIT` · `SAFEBOX_PIN_CODE_WRONG` · `SAFEBOX_PIN_EMAIL_REQUIRED` · `SAFEBOX_PIN_EXISTS` · `SAFEBOX_PIN_INVALID` · `SAFEBOX_PIN_NOT_SET` · `SAFEBOX_PIN_WRONG` · `SAFEBOX_PROVIDER_NOT_CONFIGURED` · `SAFEBOX_SENDER_EGRESS_LIMIT` · `SAFEBOX_SHARE_INVALID` · `SAFEBOX_SHARE_ITEM_REQUIRED` · `SAFEBOX_SHARE_REVOKED` · `SAFEBOX_SHARE_TOO_MANY` · `SAFEBOX_STORAGE_FULL` · `SAFEBOX_TOO_DEEP`
 - `SAFEBOX_UNAVAILABLE` · `SAFEBOX_UPLOAD_INCOMPLETE` · `SAFEBOX_WRONG_FAMILY`
 - `SCAN_SECRET_REQUIRED` · `SEARCH_QUERY_REQUIRED` · `SENDER_ID_REQUIRED`
 - `SERVER_ERROR` · `SERVICE_UNAVAILABLE` · `SESSION_ALREADY_HANDLED`

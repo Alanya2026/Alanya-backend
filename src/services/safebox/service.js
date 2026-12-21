@@ -239,8 +239,17 @@ function createSafeboxService({
     const sonEspace = await espace(alanyaID, settings);
     // Téléchargements du jour et du mois face aux limites (21/12/2026).
     const sorties = await egressSummary(db, { alanyaID, quotaBytes: sonEspace.quotaBytes, settings });
+    // Code PIN (migration 124) : l'application sait s'il faut le demander.
+    let pinActive = false;
+    try {
+      const [[p]] = await db.query('SELECT 1 AS n FROM safebox_pin WHERE alanyaID = ?', [alanyaID]);
+      pinActive = Boolean(p);
+    } catch (e) {
+      if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
+    }
     return {
       egress: sorties,
+      pin: { enabled: pinActive },
       quota: {
         quotaBytes: sonEspace.quotaBytes,
         plus: sonEspace.plus,

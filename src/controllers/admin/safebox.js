@@ -348,6 +348,8 @@ const getUserSafebox = async (req, res) => {
     const { safeboxService } = require('../../services/safebox/service');
     const occupe = compte ? await safeboxService().usageOf(alanyaID) : null;
     const sorties = await egressSummary(pool, { alanyaID, quotaBytes: espace.quotaBytes, settings: reglages });
+    // Code PIN (migration 124) ; null sans la migration.
+    const pin = await require('../../services/safebox/pin').pinService().adminStatus(alanyaID);
     return res.json({
       vault: Boolean(compte),
       quotaBytes: espace.quotaBytes,
@@ -356,6 +358,7 @@ const getUserSafebox = async (req, res) => {
       trashBytes: occupe ? occupe.trashBytes : 0,
       originalBytes: occupe ? occupe.originalBytes : 0,
       egress: sorties,
+      pin,
     });
   } catch (error) {
     if (error.code === 'ER_NO_SUCH_TABLE') {
@@ -366,4 +369,26 @@ const getUserSafebox = async (req, res) => {
   }
 };
 
-module.exports = { getSafeboxAdmin, updateSafeboxSettings, parseSafeboxSettingsPatch, getUserSafebox };
+/**
+ * DELETE /api/admin/users/:id/safebox/pin — super-admin (21/12/2026) : retire
+ * le code PIN d'un inscrit qui n'a plus accès à son e-mail. Journalisé
+ * (adminAudit), l'inscrit est prévenu par e-mail s'il en a un.
+ */
+const deleteUserSafeboxPin = async (req, res) => {
+  const alanyaID = Number.parseInt(req.params.id, 10);
+  if (!Number.isSafeInteger(alanyaID) || alanyaID <= 0) return fail(res, 400, 'VALIDATION_FAILED', 'id invalide');
+  try {
+    const r = await require('../../services/safebox/pin').pinService().adminDisable(alanyaID);
+    if (!r.disabled) return fail(res, 404, 'SAFEBOX_PIN_NOT_SET', 'Aucun code PIN sur ce coffre');
+    console.log(`[Admin] code PIN du coffre de ${alanyaID} retiré par ${req.user?.email || req.user?.alanyaID}`);
+    return res.json({ disabled: true });
+  } catch (error) {
+    if (error.code === 'SAFEBOX_UNAVAILABLE') return fail(res, 503, error.code, error.message);
+    console.error('[Admin] deleteUserSafeboxPin :', error);
+    return failInternal(res);
+  }
+};
+
+module.exports = {
+  getSafeboxAdmin, updateSafeboxSettings, parseSafeboxSettingsPatch, getUserSafebox, deleteUserSafeboxPin,
+};

@@ -2,6 +2,8 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const auth = require('../middleware/auth');
 const c = require('../controllers/safeboxController');
+const pin = require('../controllers/safeboxPinController');
+const { safeboxLock: verrou } = require('../middleware/safeboxLock');
 
 const router = express.Router();
 
@@ -28,6 +30,9 @@ const limite = (max) => rateLimit({
 });
 const lecture = limite(240);
 const ecriture = limite(600);
+// Code PIN : les essais ratés sont déjà comptés en base (attentes) ; ceci
+// évite seulement qu'un script martèle les routes.
+const essaisPin = limite(20);
 
 /**
  * @swagger
@@ -97,13 +102,13 @@ router.get('/', auth, lecture, c.overview);
  *       400:
  *         description: "SAFEBOX_INVALID_MOVE (dossier hors d'Albums, liste vide ou trop longue)"
  */
-router.get('/albums/recent', auth, lecture, c.recentAlbums);
-router.get('/folders/:id', auth, lecture, c.listFolder);
-router.post('/folders', auth, ecriture, c.createFolder);
-router.patch('/folders/:id', auth, ecriture, c.updateFolder);
-router.delete('/folders/:id', auth, ecriture, c.trashFolder);
-router.post('/folders/:id/restore', auth, ecriture, c.restoreFolder);
-router.post('/folders/:id/files', auth, ecriture, c.addToFolder);
+router.get('/albums/recent', auth, verrou, lecture, c.recentAlbums);
+router.get('/folders/:id', auth, verrou, lecture, c.listFolder);
+router.post('/folders', auth, verrou, ecriture, c.createFolder);
+router.patch('/folders/:id', auth, verrou, ecriture, c.updateFolder);
+router.delete('/folders/:id', auth, verrou, ecriture, c.trashFolder);
+router.post('/folders/:id/restore', auth, verrou, ecriture, c.restoreFolder);
+router.post('/folders/:id/files', auth, verrou, ecriture, c.addToFolder);
 
 /**
  * @swagger
@@ -183,8 +188,8 @@ router.delete('/uploads/:id', auth, ecriture, c.cancelUpload);
  *       429:
  *         description: "SAFEBOX_PERSONAL_EGRESS_LIMIT, ou SAFEBOX_FILE_EGRESS_LIMIT pour une copie gardée (limitBytes, retryAt)"
  */
-router.patch('/files/:id', auth, ecriture, c.updateFile);
-router.delete('/files/:id', auth, ecriture, c.trashFile);
+router.patch('/files/:id', auth, verrou, ecriture, c.updateFile);
+router.delete('/files/:id', auth, verrou, ecriture, c.trashFile);
 
 /**
  * @swagger
@@ -212,12 +217,12 @@ router.delete('/files/:id', auth, ecriture, c.trashFile);
  *     security:
  *       - bearerAuth: []
  */
-router.put('/files/:id/note', auth, ecriture, c.setNoteText);
-router.post('/files/:id/note/audio', auth, ecriture, c.reserveNoteAudio);
-router.post('/files/:id/note/audio/complete', auth, ecriture, c.completeNoteAudio);
-router.delete('/files/:id/note/audio', auth, ecriture, c.deleteNoteAudio);
-router.post('/files/:id/restore', auth, ecriture, c.restoreFile);
-router.get('/files/:id/download', auth, lecture, c.downloadFile);
+router.put('/files/:id/note', auth, verrou, ecriture, c.setNoteText);
+router.post('/files/:id/note/audio', auth, verrou, ecriture, c.reserveNoteAudio);
+router.post('/files/:id/note/audio/complete', auth, verrou, ecriture, c.completeNoteAudio);
+router.delete('/files/:id/note/audio', auth, verrou, ecriture, c.deleteNoteAudio);
+router.post('/files/:id/restore', auth, verrou, ecriture, c.restoreFile);
+router.get('/files/:id/download', auth, verrou, lecture, c.downloadFile);
 
 /**
  * @swagger
@@ -231,7 +236,7 @@ router.get('/files/:id/download', auth, lecture, c.downloadFile);
  *       200:
  *         description: "{ trashBytes, files: [{ …, folderName }] }"
  */
-router.get('/largest', auth, lecture, c.largestFiles);
+router.get('/largest', auth, verrou, lecture, c.largestFiles);
 
 /**
  * @swagger
@@ -247,7 +252,7 @@ router.get('/largest', auth, lecture, c.largestFiles);
  *       503:
  *         description: "SAFEBOX_UNAVAILABLE : migration 123 absente"
  */
-router.get('/usage', auth, lecture, c.usage);
+router.get('/usage', auth, verrou, lecture, c.usage);
 
 /**
  * @swagger
@@ -319,15 +324,15 @@ router.get('/usage', auth, lecture, c.usage);
  *     security:
  *       - bearerAuth: []
  */
-router.post('/shares', auth, ecriture, c.createShare);
+router.post('/shares', auth, verrou, ecriture, c.createShare);
 // Avant /shares/:id, que « received » ne prenne pas la place d'un numéro.
-router.get('/shares/received', auth, lecture, c.receivedShares);
+router.get('/shares/received', auth, verrou, lecture, c.receivedShares);
 router.get('/shares/:id', auth, lecture, c.shareInfo);
 router.get('/shares/:id/items', auth, lecture, c.shareItems);
 router.get('/shares/:id/download', auth, lecture, c.shareDownload);
 router.post('/shares/:id/save', auth, ecriture, c.saveShare);
-router.get('/shares/:id/recipients', auth, lecture, c.shareRecipients);
-router.post('/shares/:id/revoke', auth, ecriture, c.revokeShare);
+router.get('/shares/:id/recipients', auth, verrou, lecture, c.shareRecipients);
+router.post('/shares/:id/revoke', auth, verrou, ecriture, c.revokeShare);
 
 /**
  * @swagger
@@ -364,9 +369,66 @@ router.post('/backup/skip', auth, ecriture, c.backupSkip);
  *     security:
  *       - bearerAuth: []
  */
-router.get('/trash', auth, lecture, c.listTrash);
-router.delete('/trash', auth, ecriture, c.emptyTrash);
-router.delete('/trash/files/:id', auth, ecriture, c.deleteTrashedFile);
-router.delete('/trash/folders/:id', auth, ecriture, c.deleteTrashedFolder);
+router.get('/trash', auth, verrou, lecture, c.listTrash);
+router.delete('/trash', auth, verrou, ecriture, c.emptyTrash);
+router.delete('/trash/files/:id', auth, verrou, ecriture, c.deleteTrashedFile);
+router.delete('/trash/folders/:id', auth, verrou, ecriture, c.deleteTrashedFolder);
+
+/**
+ * @swagger
+ * /api/safebox/pin:
+ *   get:
+ *     summary: "Code PIN du coffre (migration 124) : { enabled, email (masqué), hasEmail, lockedUntil, emailOnly, attemptsLeft }"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *   post:
+ *     summary: "Activer : { pin } (6 chiffres) ; 409 SAFEBOX_PIN_EMAIL_REQUIRED sans e-mail ; rend { unlockToken, expiresAt }"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *   put:
+ *     summary: "Changer : { oldPin, newPin } (coffre déverrouillé) ; les autres appareils se reverrouillent"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *   delete:
+ *     summary: "Retirer : { pin } (coffre déverrouillé)"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ * /api/safebox/pin/unlock:
+ *   post:
+ *     summary: "Déverrouiller cet appareil : { pin } → { unlockToken, expiresAt } (5 min, à envoyer dans X-Safebox-Unlock) ; 403 SAFEBOX_PIN_WRONG, 423 SAFEBOX_PIN_BLOCKED"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ * /api/safebox/pin/renew:
+ *   post:
+ *     summary: "Prolonger le déverrouillage tant que le coffre est ouvert (X-Safebox-Unlock valable)"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ * /api/safebox/pin/forgot:
+ *   post:
+ *     summary: "PIN oublié : un code à 6 chiffres par e-mail (10 min, 3 envois par heure)"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ * /api/safebox/pin/reset:
+ *   post:
+ *     summary: "{ code, newPin } : nouveau PIN avec le code reçu par e-mail ; débloque le coffre"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.get('/pin', auth, lecture, pin.status);
+router.post('/pin', auth, essaisPin, pin.enable);
+router.put('/pin', auth, verrou, essaisPin, pin.change);
+router.delete('/pin', auth, verrou, essaisPin, pin.disable);
+router.post('/pin/unlock', auth, essaisPin, pin.unlock);
+router.post('/pin/renew', auth, verrou, lecture, pin.renew);
+router.post('/pin/forgot', auth, essaisPin, pin.forgot);
+router.post('/pin/reset', auth, essaisPin, pin.reset);
 
 module.exports = router;

@@ -12,7 +12,9 @@ const { adminAudit } = require('../middleware/adminAudit');
 // pourquoi ce n'est pas dans les contrôleurs.
 router.use(adminAudit);
 const { getPurges, updatePurge, runPurgeNow } = require('../controllers/admin/purges');
-const { getSafeboxAdmin, updateSafeboxSettings, getUserSafebox } = require('../controllers/admin/safebox');
+const {
+  getSafeboxAdmin, updateSafeboxSettings, getUserSafebox, deleteUserSafeboxPin,
+} = require('../controllers/admin/safebox');
 const {
   getReportSafebox, revokeReportSafebox, deleteReportSafebox,
 } = require('../controllers/admin/safeboxModeration');
@@ -341,6 +343,15 @@ router.put('/safebox/settings',            adminAuth, requirePermission('safebox
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/users/:id/safebox',           adminAuth, requirePermission('safebox.read'), getUserSafebox);
+/**
+ * @swagger
+ * /api/admin/users/{id}/safebox/pin:
+ *   delete:
+ *     summary: Coffre-fort — retirer le code PIN d'un inscrit qui n'a plus accès à son e-mail (super-admin, journalisé, inscrit prévenu)
+ *     tags: [Admin]
+ *     security: [{ bearerAuth: [] }]
+ */
+router.delete('/users/:id/safebox/pin',    adminAuth, requirePermission('safebox.settings'), deleteUserSafeboxPin);
 
 /**
  * @swagger
