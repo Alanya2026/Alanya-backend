@@ -174,15 +174,28 @@ function createSafeboxService({
    * un album, décision du 24/10/2026) ne compte qu'une fois : on somme les
    * blobs distincts du compte. La corbeille ne compte que les blobs dont tous
    * les exemplaires y sont, ce que la vider libérerait.
+   *
+   * Taille d'origine (21/12/2026) : `originalBytes`, ce que le coffre
+   * occuperait si tout était gardé en original. Un blob compressé y compte
+   * pour sa taille + ce que la compression a fait gagner (`original_bytes` du
+   * fichier − `plain_bytes` du blob) ; un fichier envoyé tel quel n'a pas
+   * d'`original_bytes` (le PC, une photo déjà légère) : rien gagné. `savings`
+   * ne porte que sur les blobs compressés prêts, pour estimer ce que l'espace
+   * libre contiendrait en originaux (rapport originalBytes / storedBytes).
    */
   async function usageOf(conn, alanyaID) {
     const [[u]] = await conn.query(
       `SELECT COALESCE(SUM(t), 0) AS used,
               COALESCE(SUM(IF(en_cours, t, 0)), 0) AS pending,
-              COALESCE(SUM(IF(tout_jete, t, 0)), 0) AS trash
+              COALESCE(SUM(IF(tout_jete, t, 0)), 0) AS trash,
+              COALESCE(SUM(gain), 0) AS gain,
+              COALESCE(SUM(IF(gain > 0 AND pret, t, 0)), 0) AS compresse,
+              COALESCE(SUM(IF(gain > 0 AND pret, gain, 0)), 0) AS gain_pret
          FROM (SELECT b.stored_bytes + b.preview_bytes AS t,
                       b.status = 'pending' AS en_cours,
-                      MIN(f.trashed_at IS NOT NULL) AS tout_jete
+                      b.status = 'ready' AS pret,
+                      MIN(f.trashed_at IS NOT NULL) AS tout_jete,
+                      GREATEST(0, COALESCE(MAX(f.original_bytes), 0) - b.plain_bytes) AS gain
                  FROM safebox_file f JOIN safebox_blob b ON b.id = f.blob_id
                 WHERE f.alanyaID = ?
                 GROUP BY b.id) x`,
@@ -203,10 +216,16 @@ function createSafeboxService({
     } catch (e) {
       if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
     }
+    const usedBytes = Number(u.used) + notes.used;
     return {
-      usedBytes: Number(u.used) + notes.used,
+      usedBytes,
       pendingBytes: Number(u.pending) + notes.pending,
       trashBytes: Number(u.trash) + notes.trash,
+      originalBytes: usedBytes + Number(u.gain),
+      savings: {
+        storedBytes: Number(u.compresse),
+        originalBytes: Number(u.compresse) + Number(u.gain_pret),
+      },
     };
   }
 
