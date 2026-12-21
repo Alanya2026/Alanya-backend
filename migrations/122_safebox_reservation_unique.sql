@@ -1,5 +1,9 @@
 -- Coffre-fort : une réservation par envoi, même relancé deux fois (15/12/2026).
 --
+-- Numérotée 120 à sa création, renommée 122 le 21/12/2026 : le numéro 120 était
+-- déjà pris par 120_e2ee_groupes.sql. Déjà appliquée en production sous son
+-- ancien nom : ne pas la rejouer (elle est réexécutable de toute façon).
+--
 -- L'application ouverte et la tâche de fond d'Android pouvaient reprendre le
 -- MÊME envoi gardé sur le téléphone en même temps : chacune réservait sa
 -- place, le fichier arrivait deux fois dans le coffre, compté deux fois.

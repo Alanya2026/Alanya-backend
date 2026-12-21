@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 120_safebox_reservation_unique; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -1384,11 +1384,11 @@ test('budget personnel (13/12/2026, migration 119) : ses propres fichiers compte
   await refuse(perso.shareDownload(bruno, pb.shareId), 'SAFEBOX_FILE_EGRESS_LIMIT');
 });
 
-test('double envoi (15/12/2026) : même envoi repris, autre envoi du même contenu refusé (migration 120)', async () => {
-  const [[c120]] = await pool.query(
+test('double envoi (15/12/2026) : même envoi repris, autre envoi du même contenu refusé (migration 122)', async () => {
+  const [[c122]] = await pool.query(
     "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_blob' AND COLUMN_NAME = 'client_ref'",
   );
-  const avec120 = Number(c120.n) > 0;
+  const avec122 = Number(c122.n) > 0;
   const D = await compte('double');
   const rac = Object.fromEntries((await svc.overview(D)).roots.map((r) => [r.root, r.id]));
   const empreinte = crypto.createHash('sha256').update('double-1').digest('hex');
@@ -1399,7 +1399,7 @@ test('double envoi (15/12/2026) : même envoi repris, autre envoi du même conte
 
   // L'application et la tâche de fond relancent le MÊME envoi (même référence).
   const r1 = await svc.reserveUpload(D, corps({ clientRef: '1734567890123456_-42' }));
-  if (avec120) {
+  if (avec122) {
     const r2 = await svc.reserveUpload(D, corps({ clientRef: '1734567890123456_-42' }));
     assert.strictEqual(r2.fileId, r1.fileId, 'la même réservation');
     assert.strictEqual(r2.resumed, true);
@@ -1419,7 +1419,7 @@ test('double envoi (15/12/2026) : même envoi repris, autre envoi du même conte
   // alors la fin d'envoi, rejouable, pour obtenir le fichier).
   deposer(r1, { apercu: false });
   const fini = await svc.completeUpload(D, r1.fileId, { key: cle.toString('base64') });
-  if (avec120) {
+  if (avec122) {
     const r3 = await svc.reserveUpload(D, corps({ clientRef: '1734567890123456_-42' }));
     assert.deepStrictEqual(r3, { fileId: fini.id, completed: true });
   }
@@ -1435,7 +1435,7 @@ test('double envoi (15/12/2026) : même envoi repris, autre envoi du même conte
     [r4.fileId],
   );
   await svc.reserveUpload(D, corps({ sourceFp: vieux, name: 'Vieux.jpg' }));
-  if (!avec120) console.log('  (migration 120 absente : reprise par référence sans objet, refus du doublon vérifié)');
+  if (!avec122) console.log('  (migration 122 absente : reprise par référence sans objet, refus du doublon vérifié)');
 });
 
 test('deux fournisseurs (21/12/2026) : Cloudflare verrouillé sans clés, choisi avec, chaque ménage au bon endroit', async () => {
