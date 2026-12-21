@@ -50,9 +50,12 @@ const DEFAULT_SETTINGS = Object.freeze({
   // Budget de sortie (migration 118) : voir services/safebox/egress.js.
   egress_file_factor: 10,
   egress_file_floor_bytes: 2 * Gio,
-  egress_sender_daily_bytes: 10 * Gio,
-  egress_sender_daily_bytes_plus: 50 * Gio,
-  egress_personal_quota_factor: 3, // migration 119
+  // Éteint le 21/12/2026 (migration 123) : on compte chez celui qui télécharge.
+  egress_sender_daily_bytes: 0,
+  egress_sender_daily_bytes_plus: 0,
+  egress_personal_quota_factor: 3, // migration 119 : par jour, depuis minuit à Douala
+  egress_monthly_factor: 3, // migration 123 : par mois calendaire
+  share_downloads_per_day: 3, // migration 102 : par personne et par partage
   // Fournisseur des nouveaux fichiers (migration 121) : voir storage.js.
   storage_mode: 'mega',
   storage_r2_percent: 50,

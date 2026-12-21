@@ -62,6 +62,7 @@ exports.revokeShare = route('revokeShare', (s, req) => s.revokeShare(moi(req), r
 exports.backupCheck = route('backupCheck', (s, req) => s.backupCheck(moi(req), req.body));
 exports.backupSkip = route('backupSkip', (s, req) => s.backupSkip(moi(req), req.body));
 exports.largestFiles = route('largestFiles', (s, req) => s.largestFiles(moi(req), { limit: req.query.limit }));
+exports.usage = route('usage', (s, req) => s.usage(moi(req), { period: req.query.period }));
 
 exports.reserveUpload = route('reserveUpload', (s, req) => s.reserveUpload(moi(req), req.body), 201);
 exports.uploadStatus = route('uploadStatus', (s, req) => s.uploadStatus(moi(req), req.params.id));

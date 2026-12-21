@@ -71,6 +71,16 @@ test('fournisseur : mega, r2 ou split ; part de Cloudflare 0 à 100 ; plafonds �
   assert.strictEqual(lire({ storage_mega_cap_bytes: -1 }).ok, false);
 });
 
+test('limite du mois (0 à 100 fois l\'espace) et téléchargements par partage (0 à 1 000)', () => {
+  assert.deepStrictEqual(lire({ egress_monthly_factor: 3, share_downloads_per_day: '3' }).value,
+    { egress_monthly_factor: 3, share_downloads_per_day: 3 });
+  assert.strictEqual(lire({ egress_monthly_factor: 0 }).ok, true, '0 = sans limite');
+  assert.strictEqual(lire({ egress_monthly_factor: 101 }).ok, false);
+  assert.strictEqual(lire({ share_downloads_per_day: 0 }).ok, true);
+  assert.strictEqual(lire({ share_downloads_per_day: 1001 }).ok, false);
+  assert.strictEqual(lire({ share_downloads_per_day: 2.5 }).ok, false);
+});
+
 test('rien à modifier : refusé', () => {
   assert.strictEqual(lire({}).ok, false);
   assert.strictEqual(lire({ inconnu: 3 }).ok, false);
