@@ -53,6 +53,11 @@ const DEFAULT_SETTINGS = Object.freeze({
   egress_sender_daily_bytes: 10 * Gio,
   egress_sender_daily_bytes_plus: 50 * Gio,
   egress_personal_quota_factor: 3, // migration 119
+  // Fournisseur des nouveaux fichiers (migration 121) : voir storage.js.
+  storage_mode: 'mega',
+  storage_r2_percent: 50,
+  storage_mega_cap_bytes: 0,
+  storage_r2_cap_bytes: 0,
   extensions: null,
   last_reconcile_at: null,
 });

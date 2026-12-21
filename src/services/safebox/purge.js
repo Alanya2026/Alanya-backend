@@ -23,7 +23,7 @@
  */
 
 const pool = require('../../config/db');
-const { defaultStorage } = require('./storage');
+const { defaultStorage, providerOf } = require('./storage');
 const R = require('./rules');
 
 const LOT = 1000;
@@ -133,9 +133,9 @@ async function collectOrphans(db, storage, { blobIds = null, limit = 10_000 } = 
 const RAPPROCHEMENT_JOURS = 7;
 const RAPPROCHEMENT_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 
-/** Préfixe de blob d'un objet : `u/<empreinte>/<uuid>/`, ou null. */
+/** Préfixe de blob d'un objet : `u/<empreinte>/<uuid>/` (`r2:u/…` chez Cloudflare), ou null. */
 function prefixeDe(key) {
-  const m = /^(u\/[^/]+\/[^/]+\/)/.exec(key);
+  const m = /^((?:r2:)?u\/[^/]+\/[^/]+\/)/.exec(key);
   return m ? m[1] : null;
 }
 
@@ -156,46 +156,54 @@ function prefixeDe(key) {
 async function reconcileFull(db, storage, { alertFloor, trigger = 'auto', now = new Date() }) {
   const orphelins = [];
   const vus = new Map(); // préfixe connu → objets
-  let jeton;
-  do {
-    const page = await storage.listPage('u/', jeton);
-    jeton = page.next;
-    const prefixes = [...new Set(page.objects.map((o) => prefixeDe(o.key)).filter(Boolean))];
-    if (!prefixes.length) continue;
-    const [connus] = await db.query('SELECT prefix FROM safebox_blob WHERE prefix IN (?)', [prefixes]);
-    const enBase = new Set(connus.map((r) => r.prefix));
-    // Audios des commentaires de photos (migration 107) : objets connus aussi.
-    try {
-      const [notes] = await db.query('SELECT audio_prefix FROM safebox_note WHERE audio_prefix IN (?)', [prefixes]);
-      for (const r of notes) enBase.add(r.audio_prefix);
-    } catch (e) {
-      if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
-    }
-    for (const o of page.objects) {
-      const pre = prefixeDe(o.key);
-      if (!pre) continue;
-      if (enBase.has(pre)) {
-        if (!vus.has(pre)) vus.set(pre, []);
-        vus.get(pre).push(o);
-        continue;
+  // Une racine par fournisseur configuré (storage.js) ; un faux stockage de
+  // test n'en a qu'une.
+  const racines = typeof storage.roots === 'function' ? storage.roots() : ['u/'];
+  for (const racine of racines) {
+    let jeton;
+    do {
+      const page = await storage.listPage(racine, jeton);
+      jeton = page.next;
+      const prefixes = [...new Set(page.objects.map((o) => prefixeDe(o.key)).filter(Boolean))];
+      if (!prefixes.length) continue;
+      const [connus] = await db.query('SELECT prefix FROM safebox_blob WHERE prefix IN (?)', [prefixes]);
+      const enBase = new Set(connus.map((r) => r.prefix));
+      // Audios des commentaires de photos (migration 107) : objets connus aussi.
+      try {
+        const [notes] = await db.query('SELECT audio_prefix FROM safebox_note WHERE audio_prefix IN (?)', [prefixes]);
+        for (const r of notes) enBase.add(r.audio_prefix);
+      } catch (e) {
+        if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
       }
-      if (o.lastModified && now - o.lastModified < RAPPROCHEMENT_AGE_MS) continue;
-      orphelins.push(o.key);
-    }
-  } while (jeton);
+      for (const o of page.objects) {
+        const pre = prefixeDe(o.key);
+        if (!pre) continue;
+        if (enBase.has(pre)) {
+          if (!vus.has(pre)) vus.set(pre, []);
+          vus.get(pre).push(o);
+          continue;
+        }
+        if (o.lastModified && now - o.lastModified < RAPPROCHEMENT_AGE_MS) continue;
+        orphelins.push(o.key);
+      }
+    } while (jeton);
+  }
   if (trigger !== 'manual' && orphelins.length > alertFloor) {
     throw new Error(
       `${orphelins.length} objets chez MEGA sans fichier en base, au-delà du seuil de ${alertFloor} : `
       + 'rien n\'a été supprimé. Vérifier, puis lancer la purge à la main pour confirmer.',
     );
   }
-  const perte = await marquerPerdus(db, vus, { trigger, avant: now });
+  // Seuls les fichiers des fournisseurs lus peuvent être déclarés perdus : un
+  // fournisseur dont le serveur n'a plus les clés n'est pas lu.
+  const lus = new Set(racines.map((r) => providerOf(r)));
+  const perte = await marquerPerdus(db, vus, { trigger, avant: now, lus });
   if (orphelins.length) await storage.removeKeys(orphelins);
   return { supprimes: orphelins.length, ...perte };
 }
 
 /** Blobs prêts dont le contenu manque chez MEGA ; null sans la migration 106. */
-async function marquerPerdus(db, vus, { trigger, avant }) {
+async function marquerPerdus(db, vus, { trigger, avant, lus = new Set(['mega']) }) {
   let blobs;
   try {
     // Terminés avant le début de la lecture : un envoi achevé pendant qu'on
@@ -212,6 +220,7 @@ async function marquerPerdus(db, vus, { trigger, avant }) {
   const perdus = [];
   const retrouves = [];
   let manquants = 0;
+  blobs = blobs.filter((b) => lus.has(providerOf(b.prefix)));
   for (const b of blobs) {
     const etat = R.compareBlocks(vus.get(b.prefix) || [], {
       prefix: b.prefix,

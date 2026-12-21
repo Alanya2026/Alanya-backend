@@ -1,5 +1,6 @@
 /**
- * Stockage du coffre-fort chez MEGA S4 (bucket `safebox`).
+ * Stockage du coffre-fort chez MEGA S4 (bucket `safebox`), et chez
+ * Cloudflare R2 quand un espace lui est réservé (voir l'aiguilleur en bas).
  *
  * Le serveur ne transporte aucun octet de fichier : il signe des adresses, le
  * téléphone envoie et télécharge directement chez MEGA. Le serveur ne parle à
@@ -23,6 +24,7 @@ const {
   DeleteObjectsCommand,
 } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
+const { SafeboxError } = require('./errors');
 
 function configFrom(env = process.env) {
   const brut = (env.MEGA_S4_ENDPOINT || '').trim();
@@ -144,14 +146,91 @@ function createStorage({ client, bucket, sign = getSignedUrl }) {
   return { uploadUrl, downloadUrl, getSmall, listPage, list, removeKeys, removePrefix };
 }
 
-let _defaut = null;
+// ── Deux fournisseurs (21/12/2026) ─────────────────────────────────────────
+//
+// Le coffre peut ranger ses fichiers chez MEGA S4 ou chez Cloudflare R2.
+// Chaque blob garde son fournisseur DANS SON PRÉFIXE : `u/…` chez MEGA,
+// `r2:u/…` chez Cloudflare (la marque n'est pas écrite chez Cloudflare, où
+// l'objet s'appelle `u/…`). Toutes les opérations prennent une clé ou un
+// préfixe : l'aiguilleur ci-dessous les envoie au bon fournisseur sans que le
+// reste du code ait à le savoir.
+//
+// Cloudflare n'est utilisable que si le serveur a les clés d'un espace
+// RÉSERVÉ au coffre (SAFEBOX_R2_*). La clé des médias de discussion (R2_*)
+// n'y donne pas accès et n'est jamais lue ici.
 
-/** Le stockage du serveur, construit au premier appel. Null si MEGA S4 n'est pas configuré. */
-function defaultStorage(env = process.env) {
-  if (_defaut) return _defaut;
-  const cfg = configFrom(env);
-  if (!cfg) return null;
-  const client = new S3Client({
+const MARQUE_R2 = 'r2:';
+const PROVIDERS = Object.freeze(['mega', 'r2']);
+
+/** Fournisseur d'une clé ou d'un préfixe du coffre. */
+function providerOf(key) {
+  return String(key || '').startsWith(MARQUE_R2) ? 'r2' : 'mega';
+}
+
+/** Marque à mettre devant `u/…` pour un fournisseur. */
+function providerMark(provider) {
+  return provider === 'r2' ? MARQUE_R2 : '';
+}
+
+/** Réglages de l'espace Cloudflare du coffre, ou null s'ils manquent. */
+function r2ConfigFrom(env = process.env) {
+  const brut = (env.SAFEBOX_R2_ENDPOINT || '').trim().replace(/\/+$/, '');
+  const endpoint = brut && !/^https?:\/\//.test(brut) ? `https://${brut}` : brut;
+  const bucket = (env.SAFEBOX_R2_BUCKET || '').trim();
+  const keyId = (env.SAFEBOX_R2_KEY_ID || '').trim();
+  const secret = (env.SAFEBOX_R2_SECRET || '').trim();
+  if (!endpoint || !bucket || !keyId || !secret) return null;
+  return { endpoint, bucket, keyId, secret, region: 'auto' };
+}
+
+function r2Configured(env = process.env) {
+  return Boolean(r2ConfigFrom(env));
+}
+
+/**
+ * Un stockage qui aiguille chaque opération vers le fournisseur de sa clé.
+ * `stores` : { mega, r2 } (r2 null tant que Cloudflare n'est pas configuré).
+ * Les clés rendues (list, listPage) portent la marque de leur fournisseur.
+ */
+function createRouter(stores) {
+  const brut = (cle) => {
+    const p = providerOf(cle);
+    const store = stores[p];
+    if (!store) {
+      // Un fichier rangé chez un fournisseur dont le serveur n'a plus les clés.
+      console.error(`[Coffre] fournisseur ${p} non configuré : ${cle}`);
+      throw new SafeboxError('SAFEBOX_UNAVAILABLE', 503, 'Coffre-fort indisponible');
+    }
+    return { store, cle: String(cle).slice(providerMark(p).length), marque: providerMark(p) };
+  };
+  const marquer = (marque, objets) => objets.map((o) => ({ ...o, key: marque + o.key }));
+  return {
+    configured: (p) => Boolean(stores[p]),
+    /** Racines à lire pour le rapprochement : une par fournisseur configuré. */
+    roots: () => PROVIDERS.filter((p) => stores[p]).map((p) => `${providerMark(p)}u/`),
+    async uploadUrl(key, size, ttl) { const b = brut(key); return b.store.uploadUrl(b.cle, size, ttl); },
+    async downloadUrl(key, ttl) { const b = brut(key); return b.store.downloadUrl(b.cle, ttl); },
+    async getSmall(key, max) { const b = brut(key); return b.store.getSmall(b.cle, max); },
+    async list(prefix) { const b = brut(prefix); return marquer(b.marque, await b.store.list(b.cle)); },
+    async listPage(prefix, token) {
+      const b = brut(prefix);
+      const page = await b.store.listPage(b.cle, token);
+      return { ...page, objects: marquer(b.marque, page.objects) };
+    },
+    async removeKeys(keys) {
+      for (const p of PROVIDERS) {
+        const lot = keys.filter((k) => providerOf(k) === p);
+        if (!lot.length) continue;
+        const b = brut(lot[0]);
+        await b.store.removeKeys(lot.map((k) => k.slice(b.marque.length)));
+      }
+    },
+    async removePrefix(prefix) { const b = brut(prefix); return b.store.removePrefix(b.cle); },
+  };
+}
+
+function clientS3(cfg) {
+  return new S3Client({
     endpoint: cfg.endpoint,
     region: cfg.region,
     credentials: { accessKeyId: cfg.keyId, secretAccessKey: cfg.secret },
@@ -160,8 +239,27 @@ function defaultStorage(env = process.env) {
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
-  _defaut = createStorage({ client, bucket: cfg.bucket });
+}
+
+let _defaut = null;
+
+/**
+ * Le stockage du serveur (l'aiguilleur MEGA + Cloudflare), construit au
+ * premier appel. Null si MEGA S4 n'est pas configuré : MEGA reste le socle.
+ */
+function defaultStorage(env = process.env) {
+  if (_defaut) return _defaut;
+  const cfg = configFrom(env);
+  if (!cfg) return null;
+  const r2 = r2ConfigFrom(env);
+  _defaut = createRouter({
+    mega: createStorage({ client: clientS3(cfg), bucket: cfg.bucket }),
+    r2: r2 ? createStorage({ client: clientS3(r2), bucket: r2.bucket }) : null,
+  });
   return _defaut;
 }
 
-module.exports = { configFrom, storageConfigured, createStorage, defaultStorage };
+module.exports = {
+  configFrom, storageConfigured, createStorage, defaultStorage,
+  PROVIDERS, providerOf, providerMark, r2ConfigFrom, r2Configured, createRouter,
+};

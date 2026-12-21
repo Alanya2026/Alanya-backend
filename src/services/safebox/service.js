@@ -21,7 +21,8 @@ const C = require('../../constants/safebox');
 const R = require('./rules');
 const { SafeboxError } = require('./errors');
 const { keyConfigured, wrapFileKey, unwrapFileKey, accountTag, sourceFingerprint } = require('./keys');
-const { defaultStorage } = require('./storage');
+const { defaultStorage, providerMark, providerOf } = require('./storage');
+const { chooseProvider, needsUsage, providerUsage } = require('./providers');
 const { getSafeboxSettings } = require('./settings');
 const { collectOrphans } = require('./purge');
 const { decryptPreview, imageMime } = require('./cipher');
@@ -58,6 +59,21 @@ function createSafeboxService({
 
   async function maxFileFor(alanyaID, settings) {
     return (await espace(alanyaID, settings)).maxFileBytes;
+  }
+
+  /**
+   * Préfixe d'un nouveau blob, chez le fournisseur choisi par l'administration
+   * (providers.js) : `u/…` chez MEGA, `r2:u/…` chez Cloudflare.
+   */
+  async function nouveauPrefixe(alanyaID, addBytes, settings, storage) {
+    const r2Ready = typeof storage.configured === 'function' && storage.configured('r2');
+    let usage;
+    if (needsUsage(settings)) {
+      const u = await providerUsage(db);
+      usage = { mega: u.mega.bytes, r2: u.r2.bytes };
+    }
+    const p = chooseProvider({ alanyaID, addBytes, settings, r2Ready, usage });
+    return `${providerMark(p)}u/${accountTag(alanyaID, env)}/${crypto.randomUUID()}/`;
   }
 
   async function tx(fn) {
@@ -1113,7 +1129,8 @@ function createSafeboxService({
     const f = await photoAMoi(alanyaID, fileId);
     const { size, plainSize, durationMs } = R.validateNoteAudio(body);
     const quotaBytes = await quotaFor(alanyaID, settings);
-    const prefix = `u/${accountTag(alanyaID, env)}/${crypto.randomUUID()}/`;
+    // L'audio va chez le fournisseur de sa photo.
+    const prefix = `${providerMark(providerOf(f.prefix))}u/${accountTag(alanyaID, env)}/${crypto.randomUUID()}/`;
     const ancien = await tx(async (conn) => {
       await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
       const id = await porteur(conn, alanyaID, f);
@@ -1223,7 +1240,6 @@ function createSafeboxService({
     const mime = typeof body.mime === 'string' && body.mime.length <= 127 ? body.mime : null;
     const empreinte = R.normalizeSourceFp(body.sourceFp);
     const count = R.blockCount(tailles.size, C.BLOCK_BYTES);
-    const prefix = `u/${accountTag(alanyaID, env)}/${crypto.randomUUID()}/`;
     const quotaBytes = await quotaFor(alanyaID, settings);
     await ensureAccount(alanyaID);
 
@@ -1291,6 +1307,8 @@ function createSafeboxService({
           usedBytes, quotaBytes, neededBytes: ajout,
         });
       }
+      // Le fournisseur n'est choisi que pour un NOUVEAU blob (une reprise garde le sien).
+      const prefix = await nouveauPrefixe(alanyaID, ajout, settings, storage);
       const [b] = await conn.query(
         `INSERT INTO safebox_blob (alanyaID, prefix, block_size, block_count, stored_bytes, plain_bytes,
                                    preview_bytes, cipher_format)

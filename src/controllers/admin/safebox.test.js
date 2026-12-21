@@ -63,6 +63,14 @@ test('budget de sortie : 0 = sans limite, bornes, Plus jamais sous le gratuit', 
   assert.strictEqual(lire({ egress_sender_daily_bytes: 10 * Gio, egress_sender_daily_bytes_plus: 0 }).ok, true);
 });
 
+test('fournisseur : mega, r2 ou split ; part de Cloudflare 0 à 100 ; plafonds ≥ 0', () => {
+  assert.deepStrictEqual(lire({ storage_mode: 'split', storage_r2_percent: 30 }).value, { storage_mode: 'split', storage_r2_percent: 30 });
+  assert.deepStrictEqual(lire({ storage_r2_cap_bytes: 0 }).value, { storage_r2_cap_bytes: 0 });
+  assert.strictEqual(lire({ storage_mode: 'backblaze' }).ok, false);
+  assert.strictEqual(lire({ storage_r2_percent: 101 }).ok, false);
+  assert.strictEqual(lire({ storage_mega_cap_bytes: -1 }).ok, false);
+});
+
 test('rien à modifier : refusé', () => {
   assert.strictEqual(lire({}).ok, false);
   assert.strictEqual(lire({ inconnu: 3 }).ok, false);
