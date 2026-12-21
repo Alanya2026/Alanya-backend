@@ -253,6 +253,12 @@ test('envoi : famille, espace réservé, blocs manquants, fin, clé', async () =
   assert.strictEqual(fichier.key, cle.toString('base64'));
   assert.strictEqual(fichier.originalBytes, 60 * Mio);
   assert.strictEqual(fichier.quality, 'hd', 'un ancien client ne dit que « compressed » : lu comme HD');
+  // 21/12/2026 : taille d'origine du coffre, et le gain de la compression.
+  const occupe = await svc.usageOf(A);
+  const gagne = 60 * Mio - (taille - 300);
+  assert.strictEqual(occupe.originalBytes, occupe.usedBytes + gagne);
+  assert.deepStrictEqual(occupe.savings, { storedBytes: taille + 1000, originalBytes: taille + 1000 + gagne });
+  assert.strictEqual((await svc.overview(A)).quota.originalBytes, occupe.originalBytes);
   assert.ok(fichier.previewUrl.endsWith('/apercu'));
   await refuse(svc.uploadUrls(A, video.fileId, { blocks: [1] }), 'SAFEBOX_NOT_FOUND');
 
@@ -903,12 +909,15 @@ test('sauvegarde automatique : doublons, ajout sans copie à Photos, « ne plus 
 
   // « link » : la photo de l'album rejoint Photos, sans copie ni espace en plus.
   const espace = (await svc.usageOf(P)).usedBytes;
+  const origineAvant = (await svc.usageOf(P)).originalBytes;
+  assert.ok(origineAvant > espace, 'EnHd.jpg a été compressée');
   const lie = await svc.backupCheck(P, { fps: [fp(2)], link: true });
   assert.strictEqual(lie.results[fp(2)].state, 'saved');
   assert.strictEqual(lie.results[fp(2)].linked, true);
   const photos = await svc.listFolder(P, racines.photos);
   assert.ok(photos.files.some((f) => f.name === 'Album.jpg'), 'dans Photos aussi');
   assert.strictEqual((await svc.usageOf(P)).usedBytes, espace);
+  assert.strictEqual((await svc.usageOf(P)).originalBytes, origineAvant, 'un contenu à deux endroits compte une fois');
   assert.strictEqual((await svc.backupCheck(P, { fps: [fp(2)] })).results[fp(2)].state, 'saved');
 
   // Supprimée d'un seul endroit : encore là. Supprimée partout : ne plus sauvegarder.
