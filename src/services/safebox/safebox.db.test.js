@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -528,7 +528,7 @@ test('carte : membres seulement, avec la clé', async () => {
   const vu = await svc.shareInfo(D, partage.shareId);
   assert.strictEqual(vu.available, true);
   assert.strictEqual(vu.key, cle.toString('base64'));
-  assert.strictEqual(vu.downloadsLeft, undefined, 'plus de limite depuis le 05/11/2026');
+  assert.strictEqual(typeof vu.downloadsLeft, 'number', 'de retour le 21/12/2026 : N par personne et par jour');
   assert.strictEqual(vu.isSender, false);
   assert.strictEqual(vu.savedFileId, null);
   const parE = await svc.shareInfo(E, partage.shareId);
@@ -536,7 +536,7 @@ test('carte : membres seulement, avec la clé', async () => {
   assert.strictEqual(parE.savedFileId, fichierE.id, 'déjà dans le coffre de l\'expéditeur');
 });
 
-test('téléchargement : sans limite de nombre, noté une fois par 2 h pour l\'admin', async () => {
+test('téléchargement : 3 par personne et par jour (de retour le 21/12/2026), noté une fois par 2 h', async () => {
   const t = await svc.shareDownload(D, partage.shareId);
   assert.strictEqual(t.blocks.length, 1);
   assert.strictEqual(t.file.id, null, 'rien du coffre de l\'expéditeur ne sort');
@@ -545,12 +545,25 @@ test('téléchargement : sans limite de nombre, noté une fois par 2 h pour l\'a
     'SELECT COUNT(*) AS n FROM safebox_share_download WHERE share_id = ? AND alanyaID = ?', [partage.shareId, D],
   ))[0][0].n);
   assert.strictEqual(await lignes(), 1);
-  // Bien au-delà des 3 d'autrefois : rien n'est refusé.
-  for (let i = 0; i < 5; i += 1) {
-    await pool.query('UPDATE safebox_share_download SET created_at = DATE_SUB(created_at, INTERVAL 3 HOUR) WHERE alanyaID = ?', [D]);
+  const debut = require('./egress').doualaDay().start;
+  const [[h]] = await pool.query('SELECT TIMESTAMPDIFF(MINUTE, ?, UTC_TIMESTAMP()) AS m', [debut]);
+  if (Number(h.m) >= 130) {
+    // Chaque téléchargement repoussé à minuit (Douala) : plus une reprise, mais d'aujourd'hui.
+    const aMinuit = () => pool.query('UPDATE safebox_share_download SET created_at = ? WHERE share_id = ? AND alanyaID = ?', [debut, partage.shareId, D]);
+    for (let i = 0; i < 2; i += 1) {
+      await aMinuit();
+      assert.strictEqual((await svc.shareDownload(D, partage.shareId)).blocks.length, 1);
+    }
+    assert.strictEqual(await lignes(), 3);
+    await aMinuit();
+    await refuse(svc.shareDownload(D, partage.shareId), 'SAFEBOX_DOWNLOAD_LIMIT');
+    // Ceux d'hier ne comptent plus.
+    await pool.query('UPDATE safebox_share_download SET created_at = ? - INTERVAL 1 MINUTE WHERE share_id = ? AND alanyaID = ?', [debut, partage.shareId, D]);
     assert.strictEqual((await svc.shareDownload(D, partage.shareId)).blocks.length, 1);
+  } else {
+    console.log('  (moins de 2 h depuis minuit à Douala : refus non vérifié)');
   }
-  assert.strictEqual(await lignes(), 6);
+  // L'expéditeur n'est jamais limité.
   for (let i = 0; i < 5; i += 1) await svc.shareDownload(E, partage.shareId);
 });
 
@@ -1382,6 +1395,131 @@ test('budget personnel (13/12/2026, migration 119) : ses propres fichiers compte
   await refuse(perso.downloadFile(bruno, copie.id), 'SAFEBOX_FILE_EGRESS_LIMIT');
   const pb = await perso.createShare(bruno, { fileId: copie.id, conversationId: c.insertId });
   await refuse(perso.shareDownload(bruno, pb.shareId), 'SAFEBOX_FILE_EGRESS_LIMIT');
+});
+
+test('par personne et par jour (21/12/2026) : N téléchargements d\'un même partage, reprise gratuite', async () => {
+  const exp = await compte('exp-jour');
+  const dest = await compte('dest-jour');
+  const [c] = await pool.query('INSERT INTO conversation () VALUES ()');
+  await pool.query('INSERT INTO conv_participants (conversID, alanyaID) VALUES (?, ?), (?, ?)', [c.insertId, exp, c.insertId, dest]);
+  const rac = Object.fromEntries((await svc.overview(exp)).roots.map((r) => [r.root, r.id]));
+  const f = await deposerFichier(exp, rac.documents, 'Trois.pdf', 1000);
+  const reg = normalize({
+    base_quota_bytes: 50 * Mio, max_folders: 8, max_depth: 5,
+    egress_sender_daily_bytes: 0, egress_file_factor: 0, share_downloads_per_day: 3,
+  });
+  const s3 = createSafeboxService({
+    db: pool, getStorage: () => stockage, env, getSettings: async () => reg, trashDays: async () => 30,
+    spaceFor: async (id, r) => ({ quotaBytes: r.baseQuotaBytes, maxFileBytes: r.maxFileBytes, plus: false }),
+  });
+  const p = await s3.createShare(exp, { fileId: f.id, conversationId: c.insertId });
+  assert.strictEqual((await s3.shareInfo(dest, p.shareId)).downloadsLeft, 3);
+  assert.strictEqual((await s3.shareInfo(exp, p.shareId)).downloadsLeft, undefined, 'pas pour l\'expéditeur');
+  await s3.shareDownload(dest, p.shareId);
+  await s3.shareDownload(dest, p.shareId); // reprise dans les 2 h : gratuite
+  assert.strictEqual((await s3.shareInfo(dest, p.shareId)).downloadsLeft, 2);
+  // Deux téléchargements plus anciens que 2 h, mais d'aujourd'hui (Douala) :
+  // possible seulement passé 2 h du matin.
+  const [[h]] = await pool.query('SELECT TIMESTAMPDIFF(MINUTE, ?, UTC_TIMESTAMP()) AS m', [require('./egress').doualaDay().start]);
+  if (Number(h.m) < 130) {
+    console.log('  (moins de 2 h depuis minuit à Douala : refus non vérifié)');
+    return;
+  }
+  await pool.query('UPDATE safebox_share_download SET created_at = UTC_TIMESTAMP() - INTERVAL 125 MINUTE WHERE share_id = ? AND alanyaID = ?', [p.shareId, dest]);
+  await pool.query('UPDATE safebox_egress SET created_at = UTC_TIMESTAMP() - INTERVAL 125 MINUTE WHERE alanyaID = ?', [dest]);
+  await pool.query('INSERT INTO safebox_share_download (share_id, alanyaID, created_at) VALUES (?, ?, UTC_TIMESTAMP() - INTERVAL 125 MINUTE), (?, ?, UTC_TIMESTAMP() - INTERVAL 125 MINUTE)', [p.shareId, dest, p.shareId, dest]);
+  assert.strictEqual((await s3.shareInfo(dest, p.shareId)).downloadsLeft, 0);
+  const e = await refuse(s3.shareDownload(dest, p.shareId), 'SAFEBOX_DOWNLOAD_LIMIT');
+  assert.strictEqual(e.status, 429);
+  assert.strictEqual(e.extra.limit, 3);
+  assert.strictEqual(e.extra.retryAt, require('./egress').doualaDay().end.toISOString(), 'à minuit');
+  // L'expéditeur, lui, n'est jamais compté.
+  assert.strictEqual((await s3.shareDownload(exp, p.shareId)).blocks.length, 1);
+});
+
+test('limite du mois (21/12/2026, migration 123) : compteurs, refus, ses fichiers libres, alerte, Ma consommation', async () => {
+  const [[t123]] = await pool.query(
+    "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_egress_month'",
+  );
+  if (!Number(t123.n)) {
+    const r = await svc.overview(comptes[0]);
+    assert.strictEqual(r.egress.month, null, 'sans la 123 : pas de mois');
+    await refuse(svc.usage(comptes[0]), 'SAFEBOX_UNAVAILABLE');
+    console.log('  (migration 123 absente : le reste est sans objet)');
+    return;
+  }
+  const { doualaMonth, doualaDay } = require('./egress');
+  const exp = await compte('exp-mois');
+  const dest = await compte('dest-mois');
+  const [c] = await pool.query('INSERT INTO conversation () VALUES ()');
+  await pool.query('INSERT INTO conv_participants (conversID, alanyaID) VALUES (?, ?), (?, ?)', [c.insertId, exp, c.insertId, dest]);
+  const rac = Object.fromEntries((await svc.overview(exp)).roots.map((r) => [r.root, r.id]));
+  const racD = Object.fromEntries((await svc.overview(dest)).roots.map((r) => [r.root, r.id]));
+  const fichiers = [];
+  for (let i = 0; i < 4; i += 1) fichiers.push(await deposerFichier(exp, rac.documents, `Mois${i}.pdf`, 1000));
+  const sien = await deposerFichier(dest, racD.documents, 'Sien.pdf', 1000);
+  const [[b]] = await pool.query(
+    'SELECT b.stored_bytes FROM safebox_blob b JOIN safebox_file f ON f.blob_id = b.id WHERE f.id = ?', [fichiers[0].id],
+  );
+  const t = Number(b.stored_bytes);
+  // Espace de 3 fichiers, 1 × l'espace par mois ; ni jour, ni fichier, ni expéditeur, ni compteur par partage.
+  const reg = normalize({
+    base_quota_bytes: 50 * Mio, max_folders: 8, max_depth: 5,
+    egress_file_factor: 0, egress_sender_daily_bytes: 0, egress_personal_quota_factor: 0,
+    egress_monthly_factor: 1, share_downloads_per_day: 0,
+  });
+  const alertes = [];
+  const sm = createSafeboxService({
+    db: pool, getStorage: () => stockage, env, getSettings: async () => reg, trashDays: async () => 30,
+    spaceFor: async () => ({ quotaBytes: 3 * t, maxFileBytes: 50 * Mio, plus: false }),
+    notify: async (id, m) => alertes.push({ id, ...m }),
+  });
+  const partages = [];
+  for (const f of fichiers) partages.push(await sm.createShare(exp, { fileId: f.id, conversationId: c.insertId }));
+  for (let i = 0; i < 3; i += 1) await sm.shareDownload(dest, partages[i].shareId);
+  assert.deepStrictEqual(alertes.map((a) => [a.id, a.level, a.type]), [[dest, 100, 'safebox_egress_alert']],
+    'une seule alerte : 33 %, 66 %, puis 100 %');
+  const e = await refuse(sm.shareDownload(dest, partages[3].shareId), 'SAFEBOX_MONTHLY_EGRESS_LIMIT');
+  assert.strictEqual(e.extra.limitBytes, 3 * t);
+  assert.strictEqual(e.extra.usedBytes, 3 * t);
+  assert.strictEqual(e.extra.resetsAt, doualaMonth().end.toISOString());
+  // Ses propres fichiers passent toujours, et comptent.
+  assert.strictEqual((await sm.downloadFile(dest, sien.id)).blocks.length, 1);
+  const vue = await sm.overview(dest);
+  assert.deepStrictEqual(vue.egress.month, { usedBytes: 4 * t, limitBytes: 3 * t, resetsAt: doualaMonth().end.toISOString() });
+  assert.strictEqual(vue.egress.day.usedBytes, 4 * t);
+  assert.strictEqual(vue.egress.day.limitBytes, null, 'facteur du jour à 0 : sans limite');
+  assert.strictEqual(alertes.length, 1, 'pas de seconde alerte ce mois-ci');
+
+  const u = await sm.usage(dest);
+  assert.strictEqual(u.period, doualaMonth().period);
+  assert.strictEqual(u.current, true);
+  assert.strictEqual(u.factor, 1);
+  assert.deepStrictEqual([u.usedBytes, u.ownBytes, u.receivedBytes, u.keptBytes], [4 * t, t, 3 * t, 0]);
+  assert.deepStrictEqual(u.days, [{ day: doualaDay().day, ownBytes: t, receivedBytes: 3 * t, keptBytes: 0 }]);
+  assert.ok(u.uploadBytes >= t, 'Sien.pdf envoyé ce mois-ci');
+  assert.strictEqual(u.readByOthersBytes, 0);
+  // Chez l'expéditeur : lus par d'autres, pour information ; rien ne compte pour lui.
+  const ue = await sm.usage(exp);
+  assert.strictEqual(ue.readByOthersBytes, 3 * t);
+  assert.strictEqual(ue.usedBytes, 0);
+  assert.ok(ue.uploadBytes >= 4 * t);
+  // Un autre mois : vide ; une forme fausse : 400.
+  assert.strictEqual((await sm.usage(dest, { period: '2020-01' })).usedBytes, 0);
+  await refuse(sm.usage(dest, { period: '2026-13' }), 'VALIDATION_FAILED');
+
+  // Fiche d'un inscrit dans l'admin.
+  const { getUserSafebox } = require('../../controllers/admin/safebox');
+  let corps = null;
+  await getUserSafebox({ params: { id: String(dest) } }, { json: (x) => { corps = x; }, status() { return this; } });
+  assert.strictEqual(corps.vault, true);
+  assert.strictEqual(corps.egress.month.usedBytes, 4 * t);
+
+  // La purge garde les mois, et les jours 400 jours.
+  await pool.query('UPDATE safebox_egress_day SET day = day - INTERVAL 401 DAY WHERE alanyaID = ?', [dest]);
+  const r = await runSafeboxPurge({ trashDays: 30, abandonHours: 48, alertFloor: 5000 }, { trigger: 'manual', db: pool, storage: stockage });
+  assert.ok(r.joursSorties >= 1);
+  assert.strictEqual((await sm.usage(dest)).usedBytes, 4 * t, 'le mois reste');
 });
 
 test('double envoi (15/12/2026) : même envoi repris, autre envoi du même contenu refusé (migration 122)', async () => {

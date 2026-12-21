@@ -12,7 +12,7 @@ const { adminAudit } = require('../middleware/adminAudit');
 // pourquoi ce n'est pas dans les contrôleurs.
 router.use(adminAudit);
 const { getPurges, updatePurge, runPurgeNow } = require('../controllers/admin/purges');
-const { getSafeboxAdmin, updateSafeboxSettings } = require('../controllers/admin/safebox');
+const { getSafeboxAdmin, updateSafeboxSettings, getUserSafebox } = require('../controllers/admin/safebox');
 const {
   getReportSafebox, revokeReportSafebox, deleteReportSafebox,
 } = require('../controllers/admin/safeboxModeration');
@@ -325,12 +325,22 @@ router.post('/purges/:name/run',           adminAuth, requirePermission('purges.
  *     security: [{ bearerAuth: [] }]
  * /api/admin/safebox/settings:
  *   put:
- *     summary: Coffre-fort — espace de base, tailles maximales, profondeur, nombre de dossiers, téléchargements par jour, extensions (super-admin)
+ *     summary: Coffre-fort — espace de base, tailles maximales, profondeur, nombre de dossiers, limites de téléchargement (fichier, jour, mois, par personne et par partage), fournisseurs, extensions (super-admin)
  *     tags: [Admin]
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/safebox',                     adminAuth, requirePermission('safebox.read'), getSafeboxAdmin);
 router.put('/safebox/settings',            adminAuth, requirePermission('safebox.settings'), updateSafeboxSettings);
+
+/**
+ * @swagger
+ * /api/admin/users/{id}/safebox:
+ *   get:
+ *     summary: Coffre-fort d'un inscrit — espace offert et occupé, téléchargements du jour et du mois face aux limites
+ *     tags: [Admin]
+ *     security: [{ bearerAuth: [] }]
+ */
+router.get('/users/:id/safebox',           adminAuth, requirePermission('safebox.read'), getUserSafebox);
 
 /**
  * @swagger

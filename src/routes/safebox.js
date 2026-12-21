@@ -235,6 +235,22 @@ router.get('/largest', auth, lecture, c.largestFiles);
 
 /**
  * @swagger
+ * /api/safebox/usage:
+ *   get:
+ *     summary: "« Ma consommation » : téléchargements du mois (?period=AAAA-MM, le mois en cours sinon) face à la limite, détail, jours, envois vers le coffre et partages lus par d'autres (migration 123)"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ period, current, factor, limitBytes, usedBytes, resetsAt, ownBytes, receivedBytes, keptBytes, uploadBytes, readByOthersBytes, days: [{ day, ownBytes, receivedBytes, keptBytes }] }"
+ *       503:
+ *         description: "SAFEBOX_UNAVAILABLE : migration 123 absente"
+ */
+router.get('/usage', auth, lecture, c.usage);
+
+/**
+ * @swagger
  * /api/safebox/shares:
  *   post:
  *     summary: "Partager dans une discussion dont je suis membre — { conversationId, fileId | fileIds + title | folderId }"

@@ -5,7 +5,9 @@
 
 const assert = require('assert');
 const {
-  fileEgressLimit, senderEgressLimit, personalEgressLimit, egressDecision, chargeEgress, _oublierMigration,
+  fileEgressLimit, senderEgressLimit, personalEgressLimit, monthlyEgressLimit, shareDownloadsLimit, alertLevel,
+  egressDecision, chargeEgress, newEgressEffects, _oublierMigration, doualaDay, doualaMonth, parsePeriod,
+  alertMessage, octetsLisibles,
 } = require('./egress');
 
 const Gio = 1024 ** 3;
@@ -16,6 +18,8 @@ const reglages = {
   egressSenderDailyBytes: 10 * Gio,
   egressSenderDailyBytesPlus: 50 * Gio,
   egressPersonalQuotaFactor: 3,
+  egressMonthlyFactor: 3,
+  shareDownloadsPerDay: 3,
 };
 
 let n = 0;
@@ -72,15 +76,45 @@ async function cas(nom, fn) {
   });
 
   // Base simulée : rend les lignes de safebox_egress filtrées comme MySQL.
-  function fausseBase({ absente = false, m119 = true } = {}) {
+  function fausseBase({ absente = false, m119 = true, m123 = false } = {}) {
     _oublierMigration();
     const lignes = [];
+    const mois = new Map();
+    const jours = new Map();
     const now = Date.now();
     return {
       lignes,
+      mois,
+      jours,
       query: async (sql, p) => {
+        if (sql.includes('information_schema.TABLES')) return [[{ n: m123 ? 1 : 0 }]];
         if (sql.includes('information_schema')) return [[{ n: m119 ? 1 : 0 }]];
         if (absente) throw Object.assign(new Error('absente'), { code: 'ER_NO_SUCH_TABLE' });
+        // Migration 123 : les compteurs du mois et du jour.
+        const cle = `${p?.[0]}|${p?.[1]}`;
+        if (sql.startsWith('INSERT IGNORE INTO safebox_egress_month')) {
+          if (!mois.has(cle)) mois.set(cle, { own_bytes: 0, received_bytes: 0, kept_bytes: 0, alert_level: 0 });
+          return [{}];
+        }
+        if (sql.startsWith('SELECT own_bytes, received_bytes, kept_bytes, alert_level FROM safebox_egress_month')) {
+          return [[mois.get(cle)].filter(Boolean)];
+        }
+        if (sql.startsWith('UPDATE safebox_egress_month SET alert_level')) {
+          mois.get(`${p[1]}|${p[2]}`).alert_level = p[0];
+          return [{}];
+        }
+        if (sql.startsWith('UPDATE safebox_egress_month SET')) {
+          const col = /SET (\w+) =/.exec(sql)[1];
+          mois.get(`${p[1]}|${p[2]}`)[col] += p[0];
+          return [{}];
+        }
+        if (sql.startsWith('INSERT INTO safebox_egress_day')) {
+          const col = /day, (\w+)\)/.exec(sql)[1];
+          const j = jours.get(cle) || { own_bytes: 0, received_bytes: 0, kept_bytes: 0 };
+          j[col] += p[2];
+          jours.set(cle, j);
+          return [{}];
+        }
         const dans = (l, h) => now - l.at < h * 3600_000;
         if (sql.startsWith('SELECT 1 FROM safebox_egress')) {
           const [qui, blob] = p;
@@ -176,6 +210,87 @@ async function cas(nom, fn) {
     }
     await refuse(chargeEgress(db, { alanyaID: 200, blob: video, senderId: 1, settings: sansExp }), 'SAFEBOX_FILE_EGRESS_LIMIT');
     assert.ok(db.lignes.every((l) => l.own === false));
+  });
+
+  await cas('heure de Douala : jour et mois, remise à zéro à minuit (UTC+1)', () => {
+    const j = doualaDay(new Date('2026-12-21T23:30:00Z')); // 00:30 à Douala, le 22
+    assert.strictEqual(j.day, '2026-12-22');
+    assert.strictEqual(j.start.toISOString(), '2026-12-21T23:00:00.000Z');
+    assert.strictEqual(j.end.toISOString(), '2026-12-22T23:00:00.000Z');
+    const m = doualaMonth(new Date('2026-12-31T23:30:00Z')); // déjà janvier à Douala
+    assert.strictEqual(m.period, '2027-01');
+    assert.strictEqual(m.start.toISOString(), '2026-12-31T23:00:00.000Z');
+    assert.strictEqual(m.end.toISOString(), '2027-01-31T23:00:00.000Z');
+    assert.strictEqual(doualaMonth(new Date('2026-12-31T22:59:00Z')).period, '2026-12');
+    assert.strictEqual(parsePeriod('2026-02').end.toISOString(), '2026-02-28T23:00:00.000Z');
+    assert.strictEqual(parsePeriod('2026-13'), null);
+    assert.strictEqual(parsePeriod('26-1'), null);
+  });
+
+  await cas('limite du mois : 3 fois l\'espace offert, 0 = sans limite ; 3 téléchargements par partage', () => {
+    assert.strictEqual(monthlyEgressLimit(Gio, reglages), 3 * Gio);
+    assert.strictEqual(monthlyEgressLimit(25 * Gio, reglages), 75 * Gio);
+    assert.strictEqual(monthlyEgressLimit(Gio, { ...reglages, egressMonthlyFactor: 0 }), null);
+    assert.strictEqual(shareDownloadsLimit(reglages), 3);
+    assert.strictEqual(shareDownloadsLimit({ ...reglages, shareDownloadsPerDay: 0 }), null);
+  });
+
+  await cas('paliers d\'alerte et texte : 80 %, 100 %', () => {
+    assert.strictEqual(alertLevel(79, 100), 0);
+    assert.strictEqual(alertLevel(80, 100), 80);
+    assert.strictEqual(alertLevel(100, 100), 100);
+    assert.strictEqual(alertLevel(5, null), 0);
+    assert.strictEqual(octetsLisibles(2.4 * Gio), '2,4 Go');
+    assert.strictEqual(octetsLisibles(350 * Mio), '350 Mo');
+    const fin = doualaMonth(new Date('2026-12-21T12:00:00Z')).end;
+    assert.match(alertMessage({ level: 80, usedBytes: 2.4 * Gio, limitBytes: 3 * Gio, resetsAt: fin }).body,
+      /^2,4 Go téléchargés sur 3 Go ce mois-ci\. Le compteur repart le 1er janvier\.$/);
+    assert.match(alertMessage({ level: 100, usedBytes: 3 * Gio, limitBytes: 3 * Gio, resetsAt: fin }).body,
+      /le 1er janvier\. Vos propres fichiers restent disponibles\.$/);
+  });
+
+  await cas('mois (migration 123) : reçus bloqués à la limite, ses fichiers jamais ; alertes une fois', async () => {
+    const db = fausseBase({ m123: true });
+    // Espace 1 Gio, 5 Gio par mois ; pas de limite du jour ni par fichier, pour isoler le mois.
+    const r = { ...reglages, egressMonthlyFactor: 5, egressPersonalQuotaFactor: 0, egressFileFactor: 0, egressSenderDailyBytes: 0 };
+    const effets = newEgressEffects();
+    const recu = (i) => chargeEgress(db, {
+      alanyaID: 4, blob: { blob_id: 500 + i, stored_bytes: Gio }, senderId: 9, personalQuotaBytes: Gio, settings: r, effects: effets,
+    });
+    for (let i = 0; i < 5; i += 1) assert.strictEqual(await recu(i), 'counted');
+    assert.deepStrictEqual(effets.alerts.map((a) => a.level), [80, 100], 'une alerte par palier');
+    assert.strictEqual(effets.readByOthers.length, 5);
+    assert.strictEqual(effets.readByOthers[0].alanyaID, 9, 'lus par d\'autres : chez l\'expéditeur');
+    await assert.rejects(recu(9), (e) => e.code === 'SAFEBOX_MONTHLY_EGRESS_LIMIT' && e.status === 429
+      && e.extra.limitBytes === 5 * Gio && e.extra.usedBytes === 5 * Gio
+      && e.extra.resetsAt === doualaMonth().end.toISOString());
+    // Une copie gardée aussi est bloquée ; son propre fichier passe et compte.
+    await assert.rejects(chargeEgress(db, {
+      alanyaID: 4, blob: { blob_id: 600, stored_bytes: Gio }, personalQuotaBytes: Gio, settings: r,
+    }), (e) => e.code === 'SAFEBOX_MONTHLY_EGRESS_LIMIT');
+    assert.strictEqual(await chargeEgress(db, {
+      alanyaID: 4, blob: { blob_id: 700, stored_bytes: Gio }, own: true, personalQuotaBytes: Gio, settings: r, effects: effets,
+    }), 'counted');
+    const ligne = db.mois.get(`4|${doualaMonth().period}`);
+    assert.deepStrictEqual([ligne.received_bytes, ligne.own_bytes, ligne.kept_bytes], [5 * Gio, Gio, 0]);
+    assert.strictEqual(effets.alerts.length, 2, 'pas de seconde alerte à 100 %');
+    assert.strictEqual(db.jours.get(`4|${doualaDay().day}`).received_bytes, 5 * Gio);
+  });
+
+  await cas('mois : une copie gardée compte dans « copies gardées »', async () => {
+    const db = fausseBase({ m123: true });
+    assert.strictEqual(await chargeEgress(db, { alanyaID: 8, blob: video, personalQuotaBytes: Gio, settings: reglages }), 'counted');
+    assert.strictEqual(db.mois.get(`8|${doualaMonth().period}`).kept_bytes, Gio);
+  });
+
+  await cas('limite du jour : refus jusqu\'à minuit (Douala)', async () => {
+    const db = fausseBase();
+    const un = { ...reglages, egressPersonalQuotaFactor: 1, egressFileFactor: 0 };
+    assert.strictEqual(await chargeEgress(db, { alanyaID: 3, blob: video, own: true, personalQuotaBytes: Gio, settings: un }), 'counted');
+    await assert.rejects(
+      chargeEgress(db, { alanyaID: 3, blob: { blob_id: 8, stored_bytes: Gio }, own: true, personalQuotaBytes: Gio, settings: un }),
+      (e) => e.code === 'SAFEBOX_PERSONAL_EGRESS_LIMIT' && e.extra.retryAt === doualaDay().end.toISOString(),
+    );
   });
 
   await cas('sans la migration 118 : aucune limite, aucune erreur', async () => {

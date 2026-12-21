@@ -612,7 +612,7 @@
           </tbody>
         </table>
       </div>
-      <p><strong>Écarté des exemples fournis</strong> : albums publics ou privés, « 42 sur 60 », qualité réduite au téléchargement (il faudrait télécharger l'original pour le réduire, sans économie de données), consommation mensuelle de téléchargement, durée de validité des envois.</p>
+      <p><strong>Écarté des exemples fournis</strong> : albums publics ou privés, « 42 sur 60 », qualité réduite au téléchargement (il faudrait télécharger l'original pour le réduire, sans économie de données), consommation mensuelle de téléchargement (finalement retenue le 21/12, voir Décisions), durée de validité des envois.</p>
     </div>
   </section>
 
@@ -794,7 +794,8 @@ POST   /backup/skip              ajouter des empreintes à « ne plus sauvegarde
             <tr><td>Interface (24/10, 30/10)</td><td>Accueil A + B sans le bouton du bas de A. Le 30/10 : un seul écran, sans barre du bas (Fichiers, Partager et Transferts répétaient l'accueil).</td></tr>
             <tr><td>Fin d'Alanya Plus (15/10)</td><td>30 jours : lecture seule, puis suppression de ce qui dépasse 1 Go.</td></tr>
             <tr><td>Clés de chiffrement (15/10)</td><td>Gardées par le serveur.</td></tr>
-            <tr><td>Gros fichiers (15/10)</td><td>1 Go pour tous. Limite de 3 téléchargements par 24 heures retirée le 05/11.</td></tr>
+            <tr><td>Gros fichiers (15/10)</td><td>1 Go pour tous. Limite de 3 téléchargements par 24 heures retirée le 05/11, de retour le 21/12 (voir ci-dessous).</td></tr>
+            <tr><td>Limites de téléchargement (21/12) <span class="chip ok">21/12</span></td><td>On compte chez celui qui télécharge ; le budget de l'expéditeur est éteint (0, la migration 123 l'a mis à zéro une fois). Quatre limites : <strong>par fichier</strong>, invisible, 10 fois sa taille sur 24 h glissantes (au moins 2 Go) ; <strong>par personne et par partage</strong>, 3 téléchargements par jour (<code>share_downloads_per_day</code>), une reprise dans les 2 h ne compte pas, jamais pour l'expéditeur (<code>SAFEBOX_DOWNLOAD_LIMIT</code>, <code>downloadsLeft</code> sur la carte) ; <strong>par compte et par jour</strong>, 3 fois l'espace, tout compris, ses propres fichiers aussi, remise à zéro à minuit à Douala ; <strong>par compte et par mois</strong> calendaire, <code>egress_monthly_factor</code> fois l'espace offert (3 par défaut, réglable dans l'admin, 0 = sans limite), remise à zéro le 1er à minuit (<code>SAFEBOX_MONTHLY_EGRESS_LIMIT</code>). Le mois compte ses fichiers, les partages reçus et les copies gardées ; ses propres fichiers y comptent mais ne sont jamais bloqués ; les envois vers le coffre et les aperçus ne comptent pas. Une notification à 80 % puis à 100 %, une fois par mois. Compteurs gardés dans <code>safebox_egress_month</code> (jamais purgée) et <code>safebox_egress_day</code> (400 jours) ; <code>GET /api/safebox</code> rend <code>egress.day</code> et <code>egress.month</code>, <code>GET /api/safebox/usage?period=AAAA-MM</code> l'écran « Ma consommation » ; l'admin a le total du mois, les comptes à 80 et 100 %, les 20 plus gros téléchargeurs et <code>GET /api/admin/users/:id/safebox</code>. Un téléchargement est compté quand le serveur remet les adresses : un téléchargement annulé compte quand même.</td></tr>
             <tr><td>Espace payant (15/10, 18/10)</td><td>Vendu avec Alanya Plus : 25 Go.</td></tr>
             <tr><td>Comptes inactifs (15/10)</td><td>Aucune purge : le coffre est gardé sans limite de durée.</td></tr>
             <tr><td>Client web (15/10, 18/10)</td><td>Application mobile seulement ; version web prévue plus tard.</td></tr>

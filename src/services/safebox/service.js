@@ -27,10 +27,23 @@ const { getSafeboxSettings } = require('./settings');
 const { collectOrphans } = require('./purge');
 const { decryptPreview, imageMime } = require('./cipher');
 const { createPlusSpace } = require('./plusSpace');
-const { chargeEgress } = require('./egress');
+const {
+  chargeEgress, newEgressEffects, applyEgressEffects, egressSummary, usageReport, shareDownloadsLimit, doualaDay,
+} = require('./egress');
 
 const introuvable = () => new SafeboxError('SAFEBOX_NOT_FOUND', 404, 'Introuvable');
 const taille = (b) => Number(b.stored_bytes) + Number(b.preview_bytes);
+
+/**
+ * Alertes de téléchargement du mois (80 % et 100 %, 21/12/2026) : une
+ * notification au texte composé par le serveur, comme celles de
+ * l'abonnement ; un appui ouvre le coffre. Chargé à la demande.
+ */
+async function notifierParDefaut(alanyaID, { type, title, body }) {
+  const { sendToUser } = require('../notificationService');
+  const { buildBillingPayload } = require('../../notifications/notificationContract');
+  await sendToUser(alanyaID, buildBillingPayload({ type, title, body, deeplink: 'alanya://safebox' }));
+}
 
 function createSafeboxService({
   db = pool,
@@ -39,6 +52,7 @@ function createSafeboxService({
   getSettings = getSafeboxSettings,
   trashDays = async () => (await require('../purgeRegistry').resolveOptions('safebox')).trashDays,
   spaceFor = null,
+  notify = process.env.NODE_ENV === 'test' ? null : notifierParDefaut,
 } = {}) {
   const espace = spaceFor || createPlusSpace({ db }).spaceFor;
 
@@ -223,7 +237,10 @@ function createSafeboxService({
       if (root) familles[root] = { bytes: Number(r.octets), files: Number(r.fichiers) };
     }
     const sonEspace = await espace(alanyaID, settings);
+    // Téléchargements du jour et du mois face aux limites (21/12/2026).
+    const sorties = await egressSummary(db, { alanyaID, quotaBytes: sonEspace.quotaBytes, settings });
     return {
+      egress: sorties,
       quota: {
         quotaBytes: sonEspace.quotaBytes,
         plus: sonEspace.plus,
@@ -942,14 +959,29 @@ function createSafeboxService({
     const [[b]] = await db.query('SELECT alanyaID FROM safebox_blob WHERE id = ?', [f.blob_id]);
     const settings = await getSettings();
     const personalQuotaBytes = await quotaFor(alanyaID, settings);
+    const effects = newEgressEffects();
     await tx(async (conn) => {
       // Verrou du compte : deux demandes simultanées ne dépassent pas son budget.
       await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
       await chargeEgress(conn, {
-        alanyaID, blob: f, settings, personalQuotaBytes, own: Number(b?.alanyaID) === Number(alanyaID),
+        alanyaID, blob: f, settings, personalQuotaBytes, own: Number(b?.alanyaID) === Number(alanyaID), effects,
       });
     });
+    await applyEgressEffects(db, effects, { notify });
     return plan;
+  }
+
+  /**
+   * `GET /api/safebox/usage?period=AAAA-MM` — « Ma consommation » (21/12/2026,
+   * migration 123) : le mois demandé, ou le mois en cours. 503 sans la 123.
+   */
+  async function usage(alanyaID, query = {}) {
+    ready();
+    const settings = await getSettings();
+    const quotaBytes = await quotaFor(alanyaID, settings);
+    const r = await usageReport(db, { alanyaID, quotaBytes, settings, period: query.period || null });
+    if (!r) throw new SafeboxError('SAFEBOX_UNAVAILABLE', 503, 'Consommation indisponible (migration 123)');
+    return r;
   }
 
   async function planDeTelechargement(storage, f) {
@@ -2085,12 +2117,25 @@ function createSafeboxService({
    * le résumé du suivi (`tracking`, « téléchargé par 2 sur 7 ») et ses
    * fichiers encore disponibles (`fileIds`, pour « Envoyer ailleurs »).
    */
+  /** Ce qui reste des N téléchargements du jour de ce partage, ou null sans limite. */
+  async function telechargementsRestants(shareId, alanyaID) {
+    const limite = shareDownloadsLimit(await getSettings());
+    if (limite == null) return null;
+    const [[r]] = await db.query(
+      'SELECT COUNT(*) AS n FROM safebox_share_download WHERE share_id = ? AND alanyaID = ? AND created_at >= ?',
+      [shareId, alanyaID, doualaDay().start],
+    );
+    return Math.max(0, limite - Number(r.n));
+  }
+
   async function shareInfo(alanyaID, shareId) {
     const storage = ready();
     const { s, fichier } = await partageVisible(alanyaID, shareId);
     const expediteur = Number(s.sender_id) === Number(alanyaID);
     const extra = { isSender: expediteur, sender: await expediteurDe(s) };
     if (expediteur) extra.tracking = resumeSuivi(await suiviDu(s));
+    // Téléchargements qui restent aujourd'hui (21/12/2026) ; null sans limite.
+    if (!expediteur) extra.downloadsLeft = await telechargementsRestants(s.id, alanyaID);
     if (estLot(s)) {
       const dispo = (await elementsDu(s)).filter((e) => e.fichier);
       extra.availableCount = dispo.length;
@@ -2158,6 +2203,7 @@ function createSafeboxService({
     const plan = await planDeTelechargement(storage, cible);
     const settings = await getSettings();
     const personalQuotaBytes = await quotaFor(alanyaID, settings);
+    const effects = newEgressEffects();
     if (Number(s.sender_id) === Number(alanyaID)) {
       // L'expéditeur rouvre son propre partage : jamais son budget d'expéditeur.
       // Budget personnel seulement s'il a déposé le fichier ; s'il repartage une
@@ -2167,7 +2213,7 @@ function createSafeboxService({
         await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
         await chargeEgress(conn, {
           alanyaID, blob: cible, settings, personalQuotaBytes, shareId: Number(s.id),
-          own: Number(b?.alanyaID) === Number(alanyaID),
+          own: Number(b?.alanyaID) === Number(alanyaID), effects,
         });
       });
     } else {
@@ -2175,24 +2221,40 @@ function createSafeboxService({
       await tx(async (conn) => {
         // Verrou de l'expéditeur : deux demandes simultanées ne dépassent pas
         // son budget, et ne comptent qu'une fois dans les chiffres de l'admin.
-        // Le budget personnel du destinataire n'est pas verrouillé : au pire,
-        // deux demandes simultanées le dépassent d'un fichier.
+        // Le jour et le mois du destinataire sont verrouillés par chargeEgress
+        // (sa ligne du mois, migration 123).
         await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [s.sender_id]);
-        await chargeEgress(conn, {
-          alanyaID, blob: cible, senderId: Number(s.sender_id), senderPlus, shareId: Number(s.id), settings,
-          personalQuotaBytes,
-        });
-        // Chiffres de l'admin : un téléchargement par partage et par 2 h.
+        // Un téléchargement par partage et par 2 h : une reprise ne compte pas.
         const [recent] = await conn.query(
           `SELECT 1 FROM safebox_share_download
             WHERE share_id = ? AND alanyaID = ? AND created_at > DATE_SUB(NOW(), INTERVAL 2 HOUR) LIMIT 1`,
           [s.id, alanyaID],
         );
+        // De retour le 21/12/2026 : N téléchargements par personne et par jour
+        // (minuit à Douala) pour un même partage.
+        const limite = shareDownloadsLimit(settings);
+        if (!recent.length && limite != null) {
+          const jour = doualaDay();
+          const [[c]] = await conn.query(
+            'SELECT COUNT(*) AS n FROM safebox_share_download WHERE share_id = ? AND alanyaID = ? AND created_at >= ?',
+            [s.id, alanyaID, jour.start],
+          );
+          if (Number(c.n) >= limite) {
+            throw new SafeboxError('SAFEBOX_DOWNLOAD_LIMIT', 429,
+              `Vous avez déjà téléchargé ce partage ${limite} fois aujourd'hui, réessayez après minuit`,
+              { limit: limite, retryAt: jour.end.toISOString() });
+          }
+        }
+        await chargeEgress(conn, {
+          alanyaID, blob: cible, senderId: Number(s.sender_id), senderPlus, shareId: Number(s.id), settings,
+          personalQuotaBytes, effects,
+        });
         if (recent.length) return;
         await conn.query('INSERT INTO safebox_share_download (share_id, alanyaID) VALUES (?, ?)', [s.id, alanyaID]);
       });
       await noterDestinataire(s.id, alanyaID);
     }
+    await applyEgressEffects(db, effects, { notify });
     // Rien du coffre de l'expéditeur (numéro de fichier, dossier) ne sort.
     plan.file = { ...plan.file, id: null, folderId: null };
     return { share: shareShape(s, true), ...plan };
@@ -2645,6 +2707,7 @@ function createSafeboxService({
     restoreFile,
     addToFolder,
     downloadFile,
+    usage,
     largestFiles,
     createShare,
     shareInfo,

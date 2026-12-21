@@ -16,6 +16,8 @@ const { FAMILIES } = require('../../constants/safebox');
 const { getSafeboxSettings, invalidateSafeboxSettings } = require('../../services/safebox/settings');
 const { storageConfigured, r2Configured } = require('../../services/safebox/storage');
 const { providerUsage } = require('../../services/safebox/providers');
+const { doualaMonth, egressSummary } = require('../../services/safebox/egress');
+const { createPlusSpace } = require('../../services/safebox/plusSpace');
 
 const Gio = 1024 ** 3;
 
@@ -37,7 +39,9 @@ function parseSafeboxSettingsPatch(body) {
     egress_file_floor_bytes: [0, 1024 * Gio],
     egress_sender_daily_bytes: [0, 100 * 1024 * Gio],
     egress_sender_daily_bytes_plus: [0, 100 * 1024 * Gio],
-    egress_personal_quota_factor: [0, 1000], // migration 119
+    egress_personal_quota_factor: [0, 1000], // migration 119 : par jour
+    egress_monthly_factor: [0, 100], // migration 123 : par mois
+    share_downloads_per_day: [0, 1000], // migration 102 : par personne et par partage
     // Fournisseurs (migration 121) ; plafonds en octets, 0 = sans plafond.
     storage_r2_percent: [0, 100],
     storage_mega_cap_bytes: [0, 1024 * 1024 * Gio],
@@ -193,6 +197,46 @@ const getSafeboxAdmin = async (req, res) => {
     } catch (e) {
       if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
     }
+    // Le mois en cours (migration 123) : total, comptes qui ont reçu l'alerte
+    // de 80 % ou de 100 %, et les 20 plus gros téléchargeurs. Sans la
+    // migration, null.
+    let mois = null;
+    try {
+      const { period } = doualaMonth();
+      const [[t]] = await pool.query(
+        `SELECT COALESCE(SUM(own_bytes + received_bytes + kept_bytes), 0) AS octets,
+                COALESCE(SUM(alert_level >= 80), 0) AS a80,
+                COALESCE(SUM(alert_level >= 100), 0) AS a100
+           FROM safebox_egress_month WHERE period = ?`,
+        [period],
+      );
+      const [haut] = await pool.query(
+        `SELECT m.alanyaID, u.nom, u.alanyaPhone, m.own_bytes, m.received_bytes, m.kept_bytes, m.alert_level
+           FROM safebox_egress_month m JOIN users u ON u.alanyaID = m.alanyaID
+          WHERE m.period = ? AND m.own_bytes + m.received_bytes + m.kept_bytes > 0
+          ORDER BY m.own_bytes + m.received_bytes + m.kept_bytes DESC
+          LIMIT 20`,
+        [period],
+      );
+      mois = {
+        period,
+        bytes: nombre(t.octets),
+        accountsAt80: nombre(t.a80),
+        accountsAt100: nombre(t.a100),
+        topDownloaders: haut.map((h) => ({
+          alanyaID: Number(h.alanyaID),
+          name: h.nom,
+          phone: h.alanyaPhone,
+          ownBytes: nombre(h.own_bytes),
+          receivedBytes: nombre(h.received_bytes),
+          keptBytes: nombre(h.kept_bytes),
+          bytes: nombre(h.own_bytes) + nombre(h.received_bytes) + nombre(h.kept_bytes),
+          alertLevel: nombre(h.alert_level),
+        })),
+      };
+    } catch (e) {
+      if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
+    }
     const configures = { mega: storageConfigured(process.env), r2: r2Configured(process.env) };
     const reglages = await getSafeboxSettings();
     res.json({
@@ -210,6 +254,7 @@ const getSafeboxAdmin = async (req, res) => {
         egressBytes30d: sortie.egress30d,
       },
       lost: perdus ? perdus.items : null,
+      egressMonth: mois,
       providers: Object.fromEntries(['mega', 'r2'].map((p) => [p, {
         configured: configures[p],
         bytes: usage[p].bytes,
@@ -238,6 +283,8 @@ const getSafeboxAdmin = async (req, res) => {
         egressSenderDailyBytes: reglages.egressSenderDailyBytes,
         egressSenderDailyBytesPlus: reglages.egressSenderDailyBytesPlus,
         egressPersonalQuotaFactor: reglages.egressPersonalQuotaFactor,
+        egressMonthlyFactor: reglages.egressMonthlyFactor,
+        shareDownloadsPerDay: reglages.shareDownloadsPerDay,
         storageMode: reglages.storageMode,
         storageR2Percent: reglages.storageR2Percent,
         storageMegaCapBytes: reglages.storageMegaCapBytes,
@@ -279,11 +326,44 @@ const updateSafeboxSettings = async (req, res) => {
     return getSafeboxAdmin(req, res);
   } catch (error) {
     if (error.code === 'ER_BAD_FIELD_ERROR') {
-      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118, 119 et 121 avant de régler le coffre');
+      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118, 119, 121 et 123 avant de régler le coffre');
     }
     console.error('[Admin] updateSafeboxSettings :', error);
     return failInternal(res);
   }
 };
 
-module.exports = { getSafeboxAdmin, updateSafeboxSettings, parseSafeboxSettingsPatch };
+/**
+ * GET /api/admin/users/:id/safebox — le coffre d'un inscrit pour sa fiche
+ * (21/12/2026) : espace offert et occupé, téléchargements du jour et du mois
+ * face aux limites. Ne crée rien : un inscrit sans coffre a `vault: false`.
+ */
+const getUserSafebox = async (req, res) => {
+  const alanyaID = Number.parseInt(req.params.id, 10);
+  if (!Number.isSafeInteger(alanyaID) || alanyaID <= 0) return fail(res, 400, 'VALIDATION_FAILED', 'id invalide');
+  try {
+    const [[compte]] = await pool.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ?', [alanyaID]);
+    const reglages = await getSafeboxSettings();
+    const espace = await createPlusSpace({ db: pool }).spaceFor(alanyaID, reglages);
+    const { safeboxService } = require('../../services/safebox/service');
+    const occupe = compte ? await safeboxService().usageOf(alanyaID) : null;
+    const sorties = await egressSummary(pool, { alanyaID, quotaBytes: espace.quotaBytes, settings: reglages });
+    return res.json({
+      vault: Boolean(compte),
+      quotaBytes: espace.quotaBytes,
+      plus: Boolean(espace.plus),
+      usedBytes: occupe ? occupe.usedBytes : 0,
+      trashBytes: occupe ? occupe.trashBytes : 0,
+      originalBytes: occupe ? occupe.originalBytes : 0,
+      egress: sorties,
+    });
+  } catch (error) {
+    if (error.code === 'ER_NO_SUCH_TABLE') {
+      return fail(res, 503, 'SAFEBOX_UNAVAILABLE', 'Coffre-fort non installé (migration 101)');
+    }
+    console.error('[Admin] getUserSafebox :', error);
+    return failInternal(res);
+  }
+};
+
+module.exports = { getSafeboxAdmin, updateSafeboxSettings, parseSafeboxSettingsPatch, getUserSafebox };
