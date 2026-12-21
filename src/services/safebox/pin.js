@@ -28,6 +28,10 @@ const CODE_MS = 10 * 60_000;
 const CODE_ESSAIS = 5;
 const CODE_ENVOIS_PAR_HEURE = 3;
 const BCRYPT_ROUNDS = 10;
+/** Demande d'aide (migration 125) : retrait possible après 24 h, valable 7 jours. */
+const AIDE_DELAI_MS = 24 * 3600_000;
+const AIDE_DUREE_MS = 7 * 24 * 3600_000;
+const AIDE_MESSAGE_MAX = 500;
 
 // ── Règles pures ─────────────────────────────────────────────────────────────
 
@@ -125,10 +129,19 @@ async function envoyerParDefaut({ to, subject, text, html }) {
   await sendMail({ to, subject, text, html });
 }
 
+/** Une notification à tous les appareils de l'inscrit (texte composé ici). */
+async function notifierParDefaut(alanyaID, { type, title, body }) {
+  const { sendToUser } = require('../notificationService');
+  const { buildBillingPayload } = require('../../notifications/notificationContract');
+  await sendToUser(alanyaID, buildBillingPayload({ type, title, body, deeplink: 'alanya://safebox' }));
+}
+
 function createPinService({
   db = pool,
   env = process.env,
   sendMail = envoyerParDefaut,
+  notify = process.env.NODE_ENV === 'test' ? null : notifierParDefaut,
+  supportEmail = env.SUPPORT_EMAIL || null,
   now = () => new Date(),
 } = {}) {
   async function tx(fn) {
@@ -237,10 +250,110 @@ function createPinService({
 
   const introuvable = () => new SafeboxError('SAFEBOX_PIN_NOT_SET', 404, 'Aucun code PIN sur ce coffre');
 
+  /** Ne lève jamais : un message qui ne part pas ne défait pas l'action. */
+  async function prevenir(alanyaID, message) {
+    if (!notify) return;
+    try {
+      await notify(alanyaID, message);
+    } catch (e) {
+      console.error(`[Coffre] notification ${message.type} → ${alanyaID} :`, e.message);
+    }
+  }
+
+  /** La demande d'aide ouverte (non annulée, non traitée, non périmée), ou null. */
+  async function aideOuverte(conn, alanyaID, { lock = false } = {}) {
+    try {
+      const [[r]] = await conn.query(
+        `SELECT * FROM safebox_pin_help
+          WHERE alanyaID = ? AND status = 'pending' AND expires_at > ?
+          ORDER BY id DESC LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+        [alanyaID, now()],
+      );
+      return r || null;
+    } catch (e) {
+      if (absente(e)) return null;
+      throw e;
+    }
+  }
+
+  /** L'inscrit s'en est sorti seul (code e-mail, PIN retiré) : la demande d'aide n'a plus d'objet. */
+  async function fermerAide(conn, alanyaID) {
+    try {
+      await conn.query(
+        "UPDATE safebox_pin_help SET status = 'cancelled', cancelled_at = ? WHERE alanyaID = ? AND status = 'pending'",
+        [now(), alanyaID],
+      );
+    } catch (e) {
+      if (!absente(e)) throw e;
+    }
+  }
+
+  const aideShape = (r) => (r ? {
+    id: Number(r.id),
+    createdAt: new Date(r.created_at).toISOString(),
+    availableAt: new Date(r.available_at).toISOString(),
+    expiresAt: new Date(r.expires_at).toISOString(),
+  } : null);
+
   return {
-    /** `GET /api/safebox/pin`. */
+    /** `GET /api/safebox/pin` ; `help` : la demande d'aide en cours, s'il y en a une. */
     async status(user) {
-      return etatDe(await ligne(db, user.alanyaID), user);
+      const r = await ligne(db, user.alanyaID);
+      return { ...etatDe(r, user), help: r ? aideShape(await aideOuverte(db, user.alanyaID)) : null };
+    },
+
+    /**
+     * `POST /api/safebox/pin/help` — « Je n'ai plus accès à mon e-mail » : une
+     * demande d'aide à l'administrateur. Retrait possible dans 24 h ; tous les
+     * appareils de l'inscrit sont prévenus et peuvent l'annuler. Une demande
+     * déjà ouverte est rendue telle quelle.
+     */
+    async requestHelp(user, { message } = {}) {
+      const texte = typeof message === 'string' ? message.trim().slice(0, AIDE_MESSAGE_MAX) : '';
+      const r = await ligne(db, user.alanyaID);
+      if (!r) throw introuvable();
+      const existante = await aideOuverte(db, user.alanyaID);
+      if (existante) return aideShape(existante);
+      const t = now();
+      let id;
+      try {
+        const [res] = await db.query(
+          'INSERT INTO safebox_pin_help (alanyaID, message, created_at, available_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+          [user.alanyaID, texte || null, t, new Date(t.getTime() + AIDE_DELAI_MS), new Date(t.getTime() + AIDE_DUREE_MS)],
+        );
+        id = res.insertId;
+      } catch (e) {
+        if (absente(e)) throw new SafeboxError('SAFEBOX_UNAVAILABLE', 503, 'Demande d\'aide indisponible (migration 125)');
+        throw e;
+      }
+      const [[cree]] = await db.query('SELECT * FROM safebox_pin_help WHERE id = ?', [id]);
+      await prevenir(user.alanyaID, {
+        type: 'safebox_pin_help',
+        title: 'Demande de retrait de votre code PIN',
+        body: 'Une demande d\'aide pour retirer le code PIN de votre coffre a été faite. Si ce n\'est pas vous, ouvrez le coffre et annulez-la.',
+      });
+      if (supportEmail) {
+        try {
+          await sendMail(courrierSupport({ to: supportEmail, alanyaID: user.alanyaID, message: texte, disponible: new Date(cree.available_at) }));
+        } catch (e) {
+          console.error('[Coffre] e-mail au support (demande d\'aide) :', e.message);
+        }
+      }
+      return aideShape(cree);
+    },
+
+    /** `DELETE /api/safebox/pin/help` — « Ce n'est pas moi » : annuler la demande. */
+    async cancelHelp(user) {
+      try {
+        const [r] = await db.query(
+          "UPDATE safebox_pin_help SET status = 'cancelled', cancelled_at = ? WHERE alanyaID = ? AND status = 'pending'",
+          [now(), user.alanyaID],
+        );
+        return { cancelled: r.affectedRows > 0 };
+      } catch (e) {
+        if (absente(e)) return { cancelled: false };
+        throw e;
+      }
     },
 
     /** `POST /api/safebox/pin` — l'activer ; l'appareil reste déverrouillé. */
@@ -299,6 +412,7 @@ function createPinService({
         if (!r) throw introuvable();
         await verifier(conn, r, pin);
         await conn.query('DELETE FROM safebox_pin WHERE alanyaID = ?', [user.alanyaID]);
+        await fermerAide(conn, user.alanyaID);
         return { enabled: false };
       });
     },
@@ -357,6 +471,7 @@ function createPinService({
             WHERE alanyaID = ?`,
           [hash, user.alanyaID],
         );
+        await fermerAide(conn, user.alanyaID);
         return jeton(user, Number(l.pin_version) + 1);
       });
       try {
@@ -390,16 +505,32 @@ function createPinService({
       return { state: 'unlocked' };
     },
 
-    /** Super-admin : retirer le PIN d'un inscrit (qui a perdu son e-mail). */
-    async adminDisable(alanyaID) {
-      let n;
-      try {
-        [n] = await db.query('DELETE FROM safebox_pin WHERE alanyaID = ?', [alanyaID]);
-      } catch (e) {
-        if (absente(e)) throw sansMigration();
-        throw e;
-      }
-      if (!n.affectedRows) return { disabled: false };
+    /**
+     * Super-admin : retirer le PIN d'un inscrit, SEULEMENT s'il l'a demandé
+     * depuis son application (demande ouverte, vieille d'au moins 24 h).
+     */
+    async adminDisable(alanyaID, { adminId = null } = {}) {
+      const r = await tx(async (conn) => {
+        const aide = await aideOuverte(conn, alanyaID, { lock: true });
+        if (!aide) {
+          throw new SafeboxError('SAFEBOX_PIN_HELP_REQUIRED', 409,
+            'L\'inscrit n\'a pas demandé d\'aide depuis son application');
+        }
+        if (new Date(aide.available_at) > now()) {
+          throw new SafeboxError('SAFEBOX_PIN_HELP_TOO_EARLY', 409, 'Le retrait n\'est possible que 24 heures après la demande',
+            { availableAt: new Date(aide.available_at).toISOString() });
+        }
+        const [n] = await conn.query('DELETE FROM safebox_pin WHERE alanyaID = ?', [alanyaID]);
+        await conn.query("UPDATE safebox_pin_help SET status = 'done', handled_by = ?, handled_at = ? WHERE id = ?",
+          [adminId, now(), aide.id]);
+        return n.affectedRows > 0;
+      });
+      if (!r) return { disabled: false };
+      await prevenir(alanyaID, {
+        type: 'safebox_pin_removed',
+        title: 'Code PIN du coffre retiré',
+        body: 'À votre demande, l\'administrateur a retiré le code PIN de votre coffre. Vous pouvez en choisir un nouveau dans les réglages du coffre.',
+      });
       const [[u]] = await db.query('SELECT email FROM users WHERE alanyaID = ?', [alanyaID]);
       if (maskEmail(u?.email)) {
         try {
@@ -411,21 +542,43 @@ function createPinService({
       return { disabled: true };
     },
 
-    /** Pour la fiche admin : activé, en attente, e-mail seulement. */
+    /**
+     * Pour la fiche admin : RIEN sans demande d'aide ouverte (décision du
+     * 21/12/2026) ; avec une demande, elle et l'état du code.
+     */
     async adminStatus(alanyaID) {
-      let r;
-      try {
-        [[r]] = await db.query('SELECT failed_count, locked_until, email_only, updated_at FROM safebox_pin WHERE alanyaID = ?', [alanyaID]);
-      } catch (e) {
-        if (absente(e)) return null;
-        throw e;
-      }
+      const aide = await aideOuverte(db, alanyaID);
+      if (!aide) return null;
+      const [[r]] = await db.query('SELECT failed_count, locked_until, email_only FROM safebox_pin WHERE alanyaID = ?', [alanyaID]);
       return {
         enabled: Boolean(r),
         failedCount: r ? Number(r.failed_count) : 0,
         lockedUntil: r?.locked_until && new Date(r.locked_until) > now() ? new Date(r.locked_until).toISOString() : null,
         emailOnly: Boolean(r?.email_only),
+        help: { ...aideShape(aide), message: aide.message || null },
       };
+    },
+
+    /** Les demandes d'aide ouvertes, pour la page Coffre-fort de l'admin. */
+    async adminHelpRequests() {
+      try {
+        const [rows] = await db.query(
+          `SELECT h.*, u.nom, u.alanyaPhone FROM safebox_pin_help h JOIN users u ON u.alanyaID = h.alanyaID
+            WHERE h.status = 'pending' AND h.expires_at > ?
+            ORDER BY h.created_at`,
+          [now()],
+        );
+        return rows.map((h) => ({
+          ...aideShape(h),
+          alanyaID: Number(h.alanyaID),
+          name: h.nom ?? null,
+          phone: h.alanyaPhone ?? null,
+          message: h.message || null,
+        }));
+      } catch (e) {
+        if (absente(e)) return null;
+        throw e;
+      }
     },
   };
 }
@@ -476,8 +629,27 @@ function courrierChange({ to }) {
   });
 }
 
+function courrierSupport({ to, alanyaID, message, disponible }) {
+  const { escapeHtml } = require('../mailService');
+  const quand = disponible.toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Douala' });
+  const intro = `L'inscrit n° ${alanyaID} demande de l'aide : il a oublié le code PIN de son coffre et n'a plus accès à son e-mail.`;
+  return enveloppe({
+    to,
+    subject: `Coffre-fort : demande d'aide de l'inscrit n° ${alanyaID}`,
+    heading: 'Demande d\'aide (code PIN)',
+    intro,
+    bodyHtml: `
+      ${message ? `<p>Son message : « ${escapeHtml(message)} »</p>` : ''}
+      <p>Le retrait sera possible à partir du ${escapeHtml(quand)} (heure de Douala), depuis sa fiche dans l'administration.</p>
+      <p><strong>Vérifiez son identité avant de retirer le code</strong> : appelez le numéro du compte et posez des questions que seul le titulaire connaît.</p>`,
+    text: `${intro}\n\n${message ? `Son message : « ${message} »\n\n` : ''}`
+      + `Le retrait sera possible à partir du ${quand} (heure de Douala), depuis sa fiche dans l'administration.\n\n`
+      + 'Vérifiez son identité avant de retirer le code : appelez le numéro du compte et posez des questions que seul le titulaire connaît.',
+  });
+}
+
 function courrierRetrait({ to }) {
-  const intro = 'À votre demande, le support a retiré le code PIN de votre coffre-fort.';
+  const intro = 'À votre demande, l\'administrateur a retiré le code PIN de votre coffre-fort.';
   return enveloppe({
     to,
     subject: 'Le code PIN de votre coffre-fort a été retiré',

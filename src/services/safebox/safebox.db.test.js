@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -1547,13 +1547,21 @@ test('code PIN (21/12/2026, migration 124) : activer, déverrouiller, essais, ch
     "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'email'",
   );
   if (!Number(colEmail.n)) await pool.query('ALTER TABLE users ADD COLUMN email VARCHAR(190) NULL');
+  const [[colTel]] = await pool.query(
+    "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'alanyaPhone'",
+  );
+  if (!Number(colTel.n)) await pool.query('ALTER TABLE users ADD COLUMN alanyaPhone VARCHAR(30) NULL');
   const id = await compte('pin');
   await pool.query('UPDATE users SET email = ? WHERE alanyaID = ?', ['clarisse@exemple.cm', id]);
   const moi = { alanyaID: id, email: 'clarisse@exemple.cm', appareilId: 11 };
   const autreAppareil = { ...moi, appareilId: 12 };
   let horloge = Date.now();
   const courriers = [];
-  const ps = createPinService({ db: pool, env, now: () => new Date(horloge), sendMail: async (m) => courriers.push(m) });
+  const notifs = [];
+  const ps = createPinService({
+    db: pool, env, now: () => new Date(horloge), sendMail: async (m) => courriers.push(m),
+    notify: async (qui, m) => notifs.push({ qui, ...m }), supportEmail: 'support@exemple.cm',
+  });
   const avance = (min) => { horloge += min * 60_000; };
 
   assert.strictEqual((await ps.status(moi)).enabled, false);
@@ -1637,11 +1645,56 @@ test('code PIN (21/12/2026, migration 124) : activer, déverrouiller, essais, ch
   assert.deepStrictEqual(await ps.disable(moi, { pin: '864200' }), { enabled: false });
   assert.deepStrictEqual(await ps.check(moi, undefined), { state: 'open' });
   await ps.enable(moi, { pin: '246810' });
-  assert.strictEqual((await ps.adminStatus(id)).enabled, true);
-  assert.deepStrictEqual(await ps.adminDisable(id), { disabled: true });
+
+  // L'admin ne voit rien et ne peut rien sans demande d'aide de l'inscrit.
+  const [[t125]] = await pool.query(
+    "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_pin_help'",
+  );
+  assert.strictEqual(await ps.adminStatus(id), null, 'sans demande : rien');
+  await refuse(ps.adminDisable(id), 'SAFEBOX_PIN_HELP_REQUIRED');
+  if (!Number(t125.n)) {
+    await refuse(ps.requestHelp(moi, {}), 'SAFEBOX_UNAVAILABLE');
+    console.log('  (migration 125 absente : demande d\'aide sans objet)');
+    return;
+  }
+  // La demande : 24 h d'attente, tous les appareils prévenus, le support aussi.
+  const aide = await ps.requestHelp(moi, { message: '  Plus accès à mon e-mail  ' });
+  assert.strictEqual(Date.parse(aide.availableAt) - Date.parse(aide.createdAt), 24 * 3600_000);
+  assert.strictEqual(Date.parse(aide.expiresAt) - Date.parse(aide.createdAt), 7 * 24 * 3600_000);
+  assert.deepStrictEqual(notifs.at(-1).qui, id);
+  assert.strictEqual(notifs.at(-1).type, 'safebox_pin_help');
+  assert.strictEqual(courriers.at(-1).to, 'support@exemple.cm');
+  assert.match(courriers.at(-1).text, /Plus accès à mon e-mail/);
+  assert.strictEqual((await ps.requestHelp(moi, {})).id, aide.id, 'une seule demande ouverte');
+  assert.strictEqual((await ps.status(moi)).help.id, aide.id);
+  const vue = await ps.adminStatus(id);
+  assert.strictEqual(vue.enabled, true);
+  assert.strictEqual(vue.help.message, 'Plus accès à mon e-mail');
+  assert.strictEqual((await ps.adminHelpRequests()).filter((h) => h.alanyaID === id).length, 1);
+  const tot = await refuse(ps.adminDisable(id), 'SAFEBOX_PIN_HELP_TOO_EARLY');
+  assert.strictEqual(tot.extra.availableAt, aide.availableAt);
+  // « Ce n'est pas moi » : annulée, l'admin ne voit plus rien.
+  assert.deepStrictEqual(await ps.cancelHelp(moi), { cancelled: true });
+  assert.strictEqual(await ps.adminStatus(id), null);
+  avance(25 * 60);
+  await refuse(ps.adminDisable(id), 'SAFEBOX_PIN_HELP_REQUIRED');
+  // Nouvelle demande, 24 h plus tard : le retrait passe, l'inscrit est prévenu.
+  await ps.requestHelp(moi, {});
+  avance(24 * 60 + 1);
+  assert.deepStrictEqual(await ps.adminDisable(id, { adminId: 1 }), { disabled: true });
+  assert.strictEqual(notifs.at(-1).type, 'safebox_pin_removed');
   assert.match(courriers.at(-1).subject, /retiré/);
-  assert.deepStrictEqual(await ps.adminDisable(id), { disabled: false });
+  const [[fait]] = await pool.query("SELECT status, handled_by FROM safebox_pin_help WHERE alanyaID = ? ORDER BY id DESC LIMIT 1", [id]);
+  assert.deepStrictEqual([fait.status, Number(fait.handled_by)], ['done', 1]);
   assert.strictEqual((await svc.overview(id)).pin.enabled, false);
+  await refuse(ps.adminDisable(id), 'SAFEBOX_PIN_HELP_REQUIRED');
+  // Une demande ouverte se ferme si l'inscrit s'en sort seul (code e-mail).
+  await ps.enable(moi, { pin: '246810' });
+  await ps.requestHelp(moi, {});
+  avance(2);
+  await ps.forgot(moi);
+  await ps.reset(moi, { code: /Votre code : (\d{6})/.exec(courriers.at(-1).text)[1], newPin: '975310' });
+  assert.strictEqual((await ps.status(moi)).help, null, 'fermée par le code e-mail');
 });
 
 test('double envoi (15/12/2026) : même envoi repris, autre envoi du même contenu refusé (migration 122)', async () => {

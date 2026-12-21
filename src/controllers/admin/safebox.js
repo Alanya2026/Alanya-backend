@@ -18,6 +18,7 @@ const { storageConfigured, r2Configured } = require('../../services/safebox/stor
 const { providerUsage } = require('../../services/safebox/providers');
 const { doualaMonth, egressSummary } = require('../../services/safebox/egress');
 const { createPlusSpace } = require('../../services/safebox/plusSpace');
+const { SafeboxError } = require('../../services/safebox/errors');
 
 const Gio = 1024 ** 3;
 
@@ -237,6 +238,8 @@ const getSafeboxAdmin = async (req, res) => {
     } catch (e) {
       if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
     }
+    // Demandes d'aide pour un code PIN oublié (migration 125) ; null sans elle.
+    const aidesPin = await require('../../services/safebox/pin').pinService().adminHelpRequests();
     const configures = { mega: storageConfigured(process.env), r2: r2Configured(process.env) };
     const reglages = await getSafeboxSettings();
     res.json({
@@ -255,6 +258,7 @@ const getSafeboxAdmin = async (req, res) => {
       },
       lost: perdus ? perdus.items : null,
       egressMonth: mois,
+      pinHelp: aidesPin,
       providers: Object.fromEntries(['mega', 'r2'].map((p) => [p, {
         configured: configures[p],
         bytes: usage[p].bytes,
@@ -371,19 +375,22 @@ const getUserSafebox = async (req, res) => {
 
 /**
  * DELETE /api/admin/users/:id/safebox/pin — super-admin (21/12/2026) : retire
- * le code PIN d'un inscrit qui n'a plus accès à son e-mail. Journalisé
- * (adminAudit), l'inscrit est prévenu par e-mail s'il en a un.
+ * le code PIN d'un inscrit qui n'a plus accès à son e-mail, SEULEMENT s'il l'a
+ * demandé depuis son application il y a au moins 24 heures (409
+ * SAFEBOX_PIN_HELP_REQUIRED, SAFEBOX_PIN_HELP_TOO_EARLY). Journalisé
+ * (adminAudit) ; l'inscrit est prévenu par notification et par e-mail.
  */
 const deleteUserSafeboxPin = async (req, res) => {
   const alanyaID = Number.parseInt(req.params.id, 10);
   if (!Number.isSafeInteger(alanyaID) || alanyaID <= 0) return fail(res, 400, 'VALIDATION_FAILED', 'id invalide');
   try {
-    const r = await require('../../services/safebox/pin').pinService().adminDisable(alanyaID);
+    const r = await require('../../services/safebox/pin').pinService()
+      .adminDisable(alanyaID, { adminId: req.user?.alanyaID ?? req.user?.id ?? null });
     if (!r.disabled) return fail(res, 404, 'SAFEBOX_PIN_NOT_SET', 'Aucun code PIN sur ce coffre');
     console.log(`[Admin] code PIN du coffre de ${alanyaID} retiré par ${req.user?.email || req.user?.alanyaID}`);
     return res.json({ disabled: true });
   } catch (error) {
-    if (error.code === 'SAFEBOX_UNAVAILABLE') return fail(res, 503, error.code, error.message);
+    if (error instanceof SafeboxError) return fail(res, error.status, error.code, error.message, error.extra);
     console.error('[Admin] deleteUserSafeboxPin :', error);
     return failInternal(res);
   }

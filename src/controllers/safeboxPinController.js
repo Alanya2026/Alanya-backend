@@ -26,3 +26,5 @@ exports.change = route('pinChange', (s, req) => s.change(req.user, corps(req)));
 exports.disable = route('pinDisable', (s, req) => s.disable(req.user, corps(req)));
 exports.forgot = route('pinForgot', (s, req) => s.forgot(req.user));
 exports.reset = route('pinReset', (s, req) => s.reset(req.user, corps(req)));
+exports.requestHelp = route('pinHelp', (s, req) => s.requestHelp(req.user, corps(req)), 201);
+exports.cancelHelp = route('pinHelpCancel', (s, req) => s.cancelHelp(req.user));

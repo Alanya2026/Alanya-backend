@@ -431,4 +431,21 @@ router.post('/pin/renew', auth, verrou, lecture, pin.renew);
 router.post('/pin/forgot', auth, essaisPin, pin.forgot);
 router.post('/pin/reset', auth, essaisPin, pin.reset);
 
+/**
+ * @swagger
+ * /api/safebox/pin/help:
+ *   post:
+ *     summary: "« Je n'ai plus accès à mon e-mail » : demande d'aide à l'administrateur ({ message } facultatif). Retrait possible 24 h plus tard ; tous les appareils de l'inscrit sont prévenus (migration 125)"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *   delete:
+ *     summary: "« Ce n'est pas moi » : annuler la demande d'aide en cours"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.post('/pin/help', auth, essaisPin, pin.requestHelp);
+router.delete('/pin/help', auth, essaisPin, pin.cancelHelp);
+
 module.exports = router;
