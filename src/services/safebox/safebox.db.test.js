@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 126_safebox_partage_sans_enregistrement; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -591,6 +591,40 @@ test('enregistrer dans mon coffre : mêmes blocs, compté chez moi, survit au re
   await svc.emptyTrash(E);
   assert.strictEqual((await svc.downloadFile(D, f.id)).blocks.length, 1, 'les blocs sont restés pour le destinataire');
   await refuse(svc.saveShare(X, partage.shareId), 'SAFEBOX_NOT_FOUND');
+});
+
+test('sans enregistrement (migration 126) : rien ne se garde, tout se regarde', async () => {
+  const racinesE = Object.fromEntries((await svc.overview(E)).roots.map((r) => [r.root, r.id]));
+  const a = await deposerFichier(E, racinesE.documents, 'Protege-1.pdf');
+  const b = await deposerFichier(E, racinesE.documents, 'Protege-2.pdf');
+  const normal = await svc.createShare(E, { fileId: a.id, conversationId: conv });
+  assert.strictEqual(normal.noSave, false, 'décoché par défaut');
+  assert.strictEqual((await svc.shareInfo(D, normal.shareId)).noSave, false);
+  // Seul `true` compte : une chaîne « true » ne coche rien.
+  assert.strictEqual((await svc.createShare(E, { fileId: a.id, conversationId: conv, noSave: 'true' })).noSave, false);
+
+  const seul = await svc.createShare(E, { fileId: a.id, conversationId: conv, noSave: true });
+  assert.strictEqual(seul.noSave, true);
+  const vu = await svc.shareInfo(D, seul.shareId);
+  assert.strictEqual(vu.noSave, true);
+  assert.strictEqual(vu.available, true);
+  await refuse(svc.saveShare(D, seul.shareId), 'SAFEBOX_SHARE_NO_SAVE');
+  assert.strictEqual((await svc.shareDownload(D, seul.shareId)).blocks.length, 1, 'regarder reste possible');
+  assert.strictEqual((await svc.shareDownload(D, seul.shareId)).share.noSave, true);
+  // L'expéditeur a déjà le fichier : « Garder » lui rend le sien.
+  assert.strictEqual((await svc.saveShare(E, seul.shareId)).id, a.id);
+
+  const lot = await svc.createShare(E, { fileIds: [a.id, b.id], title: 'Protégés', conversationId: conv, noSave: true });
+  assert.strictEqual(lot.noSave, true);
+  assert.strictEqual((await svc.shareInfo(D, lot.shareId)).noSave, true);
+  const { items } = await svc.shareItems(D, lot.shareId);
+  await refuse(svc.saveShare(D, lot.shareId), 'SAFEBOX_SHARE_NO_SAVE');
+  await refuse(svc.saveShare(D, lot.shareId, { itemId: items[0].id }), 'SAFEBOX_SHARE_NO_SAVE');
+  assert.strictEqual((await svc.shareDownload(D, lot.shareId, { item: items[0].id })).blocks.length, 1);
+  const recu = (await svc.receivedShares(D)).shares.find((s) => s.id === lot.shareId);
+  assert.ok(recu && recu.noSave === true, '« Reçus » le sait aussi');
+  const [[ligne]] = await pool.query('SELECT no_save FROM safebox_share WHERE id = ?', [normal.shareId]);
+  assert.strictEqual(Number(ligne.no_save), 0);
 });
 
 test('un membre qui quitte la discussion perd l\'accès', async () => {

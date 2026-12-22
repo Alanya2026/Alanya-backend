@@ -1886,12 +1886,14 @@ function createSafeboxService({
     if (!conv) throw introuvable();
     const { fichiers, lot, titre } = await fichiersAPartager(alanyaID, body);
     if (!(await estMembre(db, conv, alanyaID))) throw introuvable();
+    // « Empêcher l'enregistrement » (22/12/2026) : choisi ici, jamais modifié.
+    const noSave = body.noSave === true;
     if (!lot) {
       const f = fichiers[0];
       const [r] = await db.query(
-        `INSERT INTO safebox_share (file_id, conversation_id, sender_id, name, mime, family, plain_bytes)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [f.id, conv, alanyaID, f.name, f.mime, f.family, Number(f.plain_bytes)],
+        `INSERT INTO safebox_share (file_id, conversation_id, sender_id, name, mime, family, plain_bytes, no_save)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [f.id, conv, alanyaID, f.name, f.mime, f.family, Number(f.plain_bytes), noSave ? 1 : 0],
       );
       return {
         shareId: r.insertId,
@@ -1904,15 +1906,16 @@ function createSafeboxService({
         families: null,
         meta: await metaDe(f.blob_id),
         cover: [Number(f.id)],
+        noSave,
       };
     }
     const resume = R.batchSummary(fichiers);
     const nom = body.title != null ? R.normalizeName(body.title, C.FILE_NAME_MAX) : (titre || fichiers[0].name);
     const shareId = await tx(async (conn) => {
       const [r] = await conn.query(
-        `INSERT INTO safebox_share (file_id, kind, conversation_id, sender_id, name, mime, family, plain_bytes, item_count, families)
-         VALUES (NULL, 'batch', ?, ?, ?, NULL, ?, ?, ?, ?)`,
-        [conv, alanyaID, nom, resume.family, resume.plainBytes, resume.count, JSON.stringify(resume.families)],
+        `INSERT INTO safebox_share (file_id, kind, conversation_id, sender_id, name, mime, family, plain_bytes, item_count, families, no_save)
+         VALUES (NULL, 'batch', ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+        [conv, alanyaID, nom, resume.family, resume.plainBytes, resume.count, JSON.stringify(resume.families), noSave ? 1 : 0],
       );
       await conn.query(
         'INSERT INTO safebox_share_item (share_id, position, file_id, name, mime, family, plain_bytes) VALUES ?',
@@ -1931,6 +1934,7 @@ function createSafeboxService({
       families: resume.families,
       meta: null,
       cover: fichiers.slice(0, 4).map((f) => Number(f.id)),
+      noSave,
     };
   }
 
@@ -2028,6 +2032,9 @@ function createSafeboxService({
     // modération ; mis à la corbeille, le fichier rend seulement `available` faux.
     removedByModeration: Boolean(s.revoked_at) && s.revoked_by !== 'sender',
     revokedBySender: Boolean(s.revoked_at) && s.revoked_by === 'sender',
+    // Sans enregistrement (migration 126) : pas de « Garder dans mon coffre »,
+    // pas de « Télécharger » des photos et vidéos chez le destinataire.
+    noSave: Boolean(Number(s.no_save || 0)),
     ...extra,
   });
 
@@ -2298,6 +2305,12 @@ function createSafeboxService({
     const storage = ready();
     const settings = await getSettings();
     const { s, fichier } = await partageVisible(alanyaID, shareId);
+    // L'expéditeur l'a envoyé sans enregistrement : rien ne se garde, quel que
+    // soit le type du fichier (décision du 22/12/2026). L'expéditeur lui-même
+    // a déjà le fichier.
+    if (Number(s.no_save || 0) && Number(s.sender_id) !== Number(alanyaID)) {
+      throw new SafeboxError('SAFEBOX_SHARE_NO_SAVE', 403, "L'expéditeur a empêché l'enregistrement de ce partage");
+    }
     if (estLot(s) && body.itemId == null) return garderLeLot(alanyaID, s, settings);
     const cible = estLot(s) ? await elementDuLot(s, body.itemId) : fichier;
     if (!cible) throw retire();
