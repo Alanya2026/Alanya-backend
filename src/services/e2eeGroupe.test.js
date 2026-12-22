@@ -9,7 +9,8 @@ const ok = [app(10, 1), app(20, 2)];
 
 assert.strictEqual(motifNonActivable({ role: 1, membres, appareils: ok }), null);
 assert.strictEqual(motifNonActivable({ role: 2, membres, appareils: ok }), null);
-assert.strictEqual(motifNonActivable({ role: 0, membres, appareils: ok }), 'PAS_ADMINISTRATEUR');
+// Chiffrement automatique : un simple membre active aussi.
+assert.strictEqual(motifNonActivable({ role: 0, membres, appareils: ok }), null);
 assert.strictEqual(motifNonActivable({ role: 1, membres: membres.slice(0, 1), appareils: ok }), 'PAS_ASSEZ_DE_MEMBRES');
 assert.strictEqual(motifNonActivable({ role: 1, membres, appareils: [app(10, 1)] }), 'AUCUN_APPAREIL');
 assert.strictEqual(motifNonActivable({ role: 1, membres, appareils: [app(10, 1), app(20, 2, null)] }), 'APPAREIL_SANS_CLES');
@@ -40,4 +41,14 @@ assert.strictEqual(refus({
   envelopes: [{ appareilId: 1, header: 'x', envType: 2, wrappedKey: b64(40) }],
 }), 'E2EE_ENVELOPPE_TYPE');
 
-console.log('e2eeGroupe.test.js : OK');
+// Qui distribue la clé aux autres : un administrateur, ou celui qui a créé
+// une version (le membre qui a activé). Les autres, non.
+(async () => {
+  const { peutDistribuer } = require('./e2eeGroupe');
+  const createurs = new Set([7]);
+  const conn = { execute: async (sql, [, alanyaID]) => [createurs.has(alanyaID) ? [{ 1: 1 }] : [], []] };
+  assert.strictEqual(await peutDistribuer(5, 3, 1, conn), true, 'administrateur');
+  assert.strictEqual(await peutDistribuer(5, 7, 0, conn), true, 'membre qui a activé');
+  assert.strictEqual(await peutDistribuer(5, 8, 0, conn), false, 'simple membre');
+  console.log('e2eeGroupe.test.js : OK');
+})().catch((e) => { console.error(e); process.exit(1); });

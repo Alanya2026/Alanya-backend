@@ -19,9 +19,13 @@
  *
  * ── Qui peut quoi ──
  *
- *  - activer, créer une version : un administrateur (role ≥ 1) ;
- *  - déposer une boîte : un administrateur pour n'importe quel membre, ou
- *    n'importe quel membre pour SES PROPRES autres appareils ;
+ *  - activer : n'importe quel membre. Le chiffrement d'un groupe est
+ *    automatique, comme à deux : l'application du premier membre qui ouvre
+ *    le groupe une fois tous les appareils prêts l'active et tire la clé ;
+ *  - créer une version (changement de clé, exclusion) : un administrateur ;
+ *  - déposer une boîte : un DISTRIBUTEUR (administrateur, ou membre qui a créé
+ *    une version du trousseau — celui qui a activé) pour n'importe quel
+ *    membre ; tout autre membre pour SES PROPRES autres appareils ;
  *  - lire une boîte : l'appareil à qui elle est adressée, tant que son compte
  *    est membre.
  *
@@ -118,9 +122,11 @@ async function appareilsDesMembres(conversationID, conn = pool) {
   }));
 }
 
-/** La règle d'activation, sans base. Rend le premier motif de refus ou null. */
-function motifNonActivable({ role, membres: liste, appareils }) {
-  if (role < 1) return 'PAS_ADMINISTRATEUR';
+/**
+ * La règle d'activation, sans base. Rend le premier motif de refus ou null.
+ * Tout membre peut activer (chiffrement automatique) : `role` n'y joue plus.
+ */
+function motifNonActivable({ membres: liste, appareils }) {
   if (!liste || liste.length < 2) return 'PAS_ASSEZ_DE_MEMBRES';
   for (const m of liste) {
     if (!TYPES_AUTORISES.has(Number(m.accountType ?? ACCOUNT_TYPE.PERSONNEL))) {
@@ -134,6 +140,20 @@ function motifNonActivable({ role, membres: liste, appareils }) {
   return null;
 }
 
+/**
+ * Ce membre peut-il déposer la clé pour les AUTRES membres ? Un administrateur,
+ * ou celui qui a créé une version du trousseau : sans lui, un groupe activé
+ * par un simple membre ne recevrait sa clé de personne.
+ */
+async function peutDistribuer(conversationID, alanyaID, role, conn = pool) {
+  if (role >= 1) return true;
+  const [rows] = await conn.execute(
+    'SELECT 1 FROM e2ee_cle_versions WHERE conversID = ? AND cree_par = ? LIMIT 1',
+    [conversationID, alanyaID],
+  );
+  return rows.length > 0;
+}
+
 /** État du groupe pour un membre : version, rôle, appareils à qui sceller. */
 async function etat(conversationID, alanyaID) {
   const g = await lireGroupe(conversationID, alanyaID);
@@ -144,9 +164,10 @@ async function etat(conversationID, alanyaID) {
     e2eeSince: g.e2eeSince,
     cleVersion: g.cleVersion,
     monRole: g.role,
+    peutDistribuer: g.e2eeSince ? await peutDistribuer(conversationID, alanyaID, g.role) : false,
     membres: liste.map((m) => ({ alanyaID: Number(m.alanyaID), role: Number(m.role) || 0 })),
     appareils,
-    activable: g.e2eeSince ? null : motifNonActivable({ role: g.role, membres: liste, appareils }),
+    activable: g.e2eeSince ? null : motifNonActivable({ membres: liste, appareils }),
   };
 }
 
@@ -165,7 +186,7 @@ async function activer(conversationID, alanyaID, appareilId, { io = null } = {})
 
   const liste = await membres(conversationID);
   const appareils = await appareilsDesMembres(conversationID);
-  const motif = motifNonActivable({ role: g.role, membres: liste, appareils });
+  const motif = motifNonActivable({ membres: liste, appareils });
   if (motif) {
     throw new GroupeRefus(409, 'E2EE_NON_ACTIVABLE', 'Le groupe ne peut pas être chiffré', { motif });
   }
@@ -279,6 +300,7 @@ async function deposerBoites(conversationID, alanyaID, appareilId, boites, { io 
   const appareils = new Map(
     (await appareilsDesMembres(conversationID)).map((a) => [a.appareilId, a]),
   );
+  const distributeur = await peutDistribuer(conversationID, alanyaID, g.role);
   const propres = boites.map((b, i) => {
     const cible = appareils.get(Number(b && b.appareilId));
     if (!cible) {
@@ -286,7 +308,7 @@ async function deposerBoites(conversationID, alanyaID, appareilId, boites, { io 
         `boites[${i}] : appareil qui n'est pas celui d'un membre`);
     }
     // Un simple membre ne sert que ses propres autres appareils.
-    if (g.role < 1 && cible.alanyaID !== Number(alanyaID)) {
+    if (!distributeur && cible.alanyaID !== Number(alanyaID)) {
       throw new GroupeRefus(403, 'PAS_ADMINISTRATEUR',
         'Seul un administrateur distribue la clé aux autres membres');
     }
@@ -417,6 +439,7 @@ module.exports = {
   CAPACITE_GROUPES,
   GroupeRefus,
   motifNonActivable,
+  peutDistribuer,
   etat,
   activer,
   nouvelleVersion,
