@@ -31,6 +31,39 @@ const _normalizePlatform = (p) => {
   return VALID_PLATFORMS.has(v) ? v : 'unknown';
 };
 
+// Logiciel qui porte la session (migration 126). `coffre` = Coffre-fort de
+// bureau : pas de messagerie, jamais de clés de chiffrement — il ne compte
+// donc pas parmi les appareils qui doivent pouvoir lire un fil chiffré.
+const CLIENT_MESSAGERIE = 'messagerie';
+const CLIENT_COFFRE = 'coffre';
+const VALID_CLIENTS = new Set([CLIENT_MESSAGERIE, CLIENT_COFFRE]);
+// Seule application de bureau distribuée : le Coffre. Un Coffre qui ne
+// déclare pas `client` (versions d'avant la 126) se reconnaît à sa plateforme.
+const PLATEFORMES_COFFRE = new Set(['windows', 'linux']);
+
+/**
+ * Le client d'une session : celui déclaré s'il est connu, sinon déduit de la
+ * plateforme. Jamais d'erreur : une valeur inconnue vaut l'absence.
+ */
+const _normalizeClient = (client, platform) => {
+  const v = String(client || '').trim().toLowerCase();
+  if (VALID_CLIENTS.has(v)) return v;
+  return PLATEFORMES_COFFRE.has(_normalizePlatform(platform)) ? CLIENT_COFFRE : CLIENT_MESSAGERIE;
+};
+
+/**
+ * Requête avec la colonne `client`, puis sans elle si la migration 126 n'est
+ * pas jouée : une connexion ne doit jamais échouer pour cette colonne.
+ */
+const _sansColonneClient = async (avec, sans) => {
+  try {
+    return await avec();
+  } catch (e) {
+    if (e && e.code === 'ER_BAD_FIELD_ERROR') return sans();
+    throw e;
+  }
+};
+
 /**
  * Enregistre l'appareil ayant réalisé une connexion.
  * @returns {Promise<number|null>} l'id de la ligne `appareils`, ou null en cas
@@ -44,6 +77,7 @@ const recordLogin = async ({
   platform,
   ipAddress,
   loginMethod,
+  client,
 }) => {
   const devId = String(deviceId || '').trim();
   if (!alanyaID || !devId || devId === 'INDEFINI') return null;
@@ -59,6 +93,7 @@ const recordLogin = async ({
     ipAddress ? String(ipAddress).slice(0, 64) : null,
     loginMethod,
   ];
+  const leClient = _normalizeClient(client, platform);
 
   try {
     const [existing] = await pool.execute(
@@ -74,21 +109,39 @@ const recordLogin = async ({
     }
 
     if (existing.length > 0) {
-      await pool.execute(
-        `UPDATE appareils
-            SET device_name = ?, platform = ?, ip_address = ?, login_method = ?,
-                last_active_at = NOW()
-          WHERE id = ?`,
-        [params[2], params[3], params[4], params[5], existing[0].id],
+      await _sansColonneClient(
+        () => pool.execute(
+          `UPDATE appareils
+              SET device_name = ?, platform = ?, ip_address = ?, login_method = ?,
+                  client = ?, last_active_at = NOW()
+            WHERE id = ?`,
+          [params[2], params[3], params[4], params[5], leClient, existing[0].id],
+        ),
+        () => pool.execute(
+          `UPDATE appareils
+              SET device_name = ?, platform = ?, ip_address = ?, login_method = ?,
+                  last_active_at = NOW()
+            WHERE id = ?`,
+          [params[2], params[3], params[4], params[5], existing[0].id],
+        ),
       );
+      invalidateSenderDevices(alanyaID);
       return existing[0].id;
     }
 
-    const [result] = await pool.execute(
-      `INSERT INTO appareils
-         (alanyaID, device_id, device_name, platform, ip_address, login_method, created_at, last_active_at)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-      params,
+    const [result] = await _sansColonneClient(
+      () => pool.execute(
+        `INSERT INTO appareils
+           (alanyaID, device_id, device_name, platform, ip_address, login_method, client, created_at, last_active_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+        [...params, leClient],
+      ),
+      () => pool.execute(
+        `INSERT INTO appareils
+           (alanyaID, device_id, device_name, platform, ip_address, login_method, created_at, last_active_at)
+         VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+        params,
+      ),
     );
     // Un appareil de plus : le cache qui sert à étiqueter les enveloppes du
     // chiffrement devient faux. Son TTL de 60 s rattraperait, mais pendant
@@ -231,4 +284,7 @@ module.exports = {
   revokeAllExcept,
   disconnectRevoked,
   normalizePlatform: _normalizePlatform,
+  normalizeClient: _normalizeClient,
+  CLIENT_COFFRE,
+  CLIENT_MESSAGERIE,
 };

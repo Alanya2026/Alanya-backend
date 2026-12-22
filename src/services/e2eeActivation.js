@@ -34,6 +34,7 @@
 const pool = require('../config/db');
 const { ACCOUNT_TYPE } = require('../constants/accountTypes');
 const { peutActiver } = require('./e2eeSettingsService');
+const { requeteAppareilsMessagerie } = require('../utils/appareilsMessagerie');
 
 /** Capacité minimale d'un appareil pour qu'une conversation s'active. */
 const CAPACITE_TEXTE = 1;
@@ -100,11 +101,12 @@ async function activerSiEligible(conversationID, { io = null } = {}) {
   const comptes = participants.map((p) => Number(p.alanyaID));
   let appareils = [];
   if (comptes.length > 0) {
-    [appareils] = await pool.query(
+    // Le Coffre-fort de bureau ne compte pas : il ne lit aucun message.
+    [appareils] = await requeteAppareilsMessagerie(pool, 'query',
       `SELECT a.id, a.alanyaID, k.capacite
          FROM appareils a
          LEFT JOIN e2ee_device_keys k ON k.appareil_id = a.id
-        WHERE a.alanyaID IN (?) AND a.revoked_at IS NULL`,
+        WHERE a.alanyaID IN (?) AND a.revoked_at IS NULL /*messagerie*/`,
       [comptes],
     );
   }

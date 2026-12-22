@@ -28,6 +28,7 @@
  */
 
 const pool = require('./../config/db');
+const { requeteAppareilsMessagerie } = require('./appareilsMessagerie');
 
 /**
  * Assemble la réponse à partir des lignes lues. Fonction pure : c'est elle
@@ -117,11 +118,12 @@ async function appareilsDeConversation(conversationID, moiId, monAppareilId) {
  * consommer pour lire (docs/e2ee, chapitre 13).
  */
 async function lireCibles(conversationID, moiId, monAppareilId) {
-  const [appareils] = await pool.execute(
+  // Sans les Coffres de bureau : ils n'ouvriraient jamais leur enveloppe.
+  const [appareils] = await requeteAppareilsMessagerie(pool, 'execute',
     `SELECT a.id, a.alanyaID, (k.appareil_id IS NOT NULL) AS a_des_cles,
             k.identity_key, k.capacite
        FROM conv_participants p
-       JOIN appareils a ON a.alanyaID = p.alanyaID AND a.revoked_at IS NULL
+       JOIN appareils a ON a.alanyaID = p.alanyaID AND a.revoked_at IS NULL /*messagerie*/
        LEFT JOIN e2ee_device_keys k ON k.appareil_id = a.id
       WHERE p.conversID = ?`,
     [conversationID],

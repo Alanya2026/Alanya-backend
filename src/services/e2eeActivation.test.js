@@ -15,8 +15,8 @@ require.cache[settingsPath] = {
 
 const dbPath = require.resolve('../config/db');
 const etat = {};
-function poser({ isGroup = 0, e2eeSince = null, participants, appareils, colonneAbsente = false }) {
-  Object.assign(etat, { isGroup, e2eeSince, participants, appareils, colonneAbsente, updates: 0 });
+function poser({ isGroup = 0, e2eeSince = null, participants, appareils, colonneAbsente = false, sansColonneClient = false }) {
+  Object.assign(etat, { isGroup, e2eeSince, participants, appareils, colonneAbsente, sansColonneClient, updates: 0 });
 }
 const fakePool = {
   async execute(sql) {
@@ -42,7 +42,18 @@ const fakePool = {
     throw new Error(`requête inattendue : ${s}`);
   },
   async query(sql) {
-    if (/FROM appareils/.test(sql)) return [etat.appareils, []];
+    if (/FROM appareils/.test(sql)) {
+      // Le filtre de la migration 126, joué comme MySQL le jouerait.
+      if (/a\.client <> 'coffre'/.test(sql)) {
+        if (etat.sansColonneClient) {
+          const e = new Error("Unknown column 'a.client'");
+          e.code = 'ER_BAD_FIELD_ERROR';
+          throw e;
+        }
+        return [etat.appareils.filter((a) => a.client !== 'coffre'), []];
+      }
+      return [etat.appareils, []];
+    }
     throw new Error(`requête inattendue : ${sql}`);
   },
 };
@@ -129,6 +140,26 @@ assert.strictEqual(
   r = await activerSiEligible(9, { io });
   assert.strictEqual(r.e2eeSince, null);
   assert.strictEqual(etat.updates, 0);
+
+  // Coffre-fort de bureau connecté, sans clés : il ne lit aucun message, il
+  // ne retient plus la conversation en clair (22/12 : 14 comptes bloqués).
+  const AVEC_COFFRE = [...PRETS, { id: 23, alanyaID: 2, capacite: null, client: 'coffre' }];
+  poser({ participants: DEUX, appareils: AVEC_COFFRE });
+  r = await activerSiEligible(11, { io });
+  assert.ok(r.e2eeSince instanceof Date, 'un Coffre de bureau ne bloque pas le chiffrement');
+  assert.strictEqual(etat.updates, 1);
+
+  // Témoin : le même appareil sans clés, mais qui fait de la messagerie.
+  poser({ participants: DEUX, appareils: [...PRETS, { id: 23, alanyaID: 2, capacite: null, client: 'messagerie' }] });
+  r = await activerSiEligible(12, { io });
+  assert.strictEqual(r.e2eeSince, null);
+  assert.strictEqual(r.motif, 'APPAREIL_SANS_CLES');
+
+  // Migration 126 absente : la règle d'avant, sans erreur (le Coffre compte).
+  poser({ participants: DEUX, appareils: AVEC_COFFRE, sansColonneClient: true });
+  r = await activerSiEligible(13, { io });
+  assert.strictEqual(r.e2eeSince, null);
+  assert.strictEqual(r.motif, 'APPAREIL_SANS_CLES');
 
   // Migration 104 absente : tout reste en clair, sans erreur.
   poser({ participants: DEUX, appareils: PRETS, colonneAbsente: true });

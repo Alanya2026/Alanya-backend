@@ -137,6 +137,44 @@ async function main() {
     /login_method invalide/,
   );
 
+  /* ── client de la session (migration 126) ── */
+  assert.strictEqual(service.normalizeClient(undefined, 'windows'), 'coffre', 'Coffre d\'avant la 126 : reconnu à sa plateforme');
+  assert.strictEqual(service.normalizeClient(undefined, 'linux'), 'coffre');
+  assert.strictEqual(service.normalizeClient(undefined, 'android'), 'messagerie');
+  assert.strictEqual(service.normalizeClient('messagerie', 'windows'), 'messagerie', 'une messagerie de bureau se déclare');
+  assert.strictEqual(service.normalizeClient('COFFRE', 'android'), 'coffre');
+  assert.strictEqual(service.normalizeClient('inventé', 'ios'), 'messagerie', 'valeur inconnue = absence');
+
+  requetes = [];
+  reponses = [[], { insertId: 56 }];
+  await service.recordLogin({
+    alanyaID: 7, deviceId: 'pc-1', deviceName: 'BUREAU · Windows', platform: 'windows',
+    ipAddress: '10.0.0.2', loginMethod: 'qr',
+  });
+  const insertCoffre = requetes.find((r) => /INSERT INTO appareils/.test(r.sql));
+  assert.match(insertCoffre.sql, /login_method, client,/);
+  assert.strictEqual(insertCoffre.params[6], 'coffre');
+
+  // Migration 126 non jouée : la connexion passe quand même, sans la colonne.
+  const executeOrigine = require('../config/db').execute;
+  const pool = require('../config/db');
+  requetes = [];
+  reponses = [[], { insertId: 57 }];
+  pool.execute = async (sql, params) => {
+    if (/client/.test(sql)) {
+      const e = new Error("Unknown column 'client'");
+      e.code = 'ER_BAD_FIELD_ERROR';
+      throw e;
+    }
+    return executeOrigine(sql, params);
+  };
+  const id57 = await service.recordLogin({
+    alanyaID: 7, deviceId: 'pc-2', platform: 'windows', loginMethod: 'qr',
+  });
+  pool.execute = executeOrigine;
+  assert.strictEqual(id57, 57, 'une connexion ne doit jamais échouer pour la colonne client');
+  assert.doesNotMatch(requetes.find((r) => /INSERT INTO appareils/.test(r.sql)).sql, /client/);
+
   console.log('✓ deviceSessionService : appareil connu, compte des actifs, révocation sélective + fermeture des sockets, méthode « recovery »');
 }
 

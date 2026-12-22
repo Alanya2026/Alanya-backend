@@ -33,6 +33,7 @@
 const pool = require('../config/db');
 const { ACCOUNT_TYPE } = require('../constants/accountTypes');
 const { peutActiver } = require('./e2eeSettingsService');
+const { requeteAppareilsMessagerie } = require('../utils/appareilsMessagerie');
 
 /** Un appareil lit les groupes chiffrés à partir de cette capacité. */
 const CAPACITE_GROUPES = 3;
@@ -95,11 +96,12 @@ async function membres(conversationID, conn = pool) {
  * qui l'administrateur scelle une boîte.
  */
 async function appareilsDesMembres(conversationID, conn = pool) {
-  const [rows] = await conn.query(
+  // Sans les Coffres de bureau : pas de boîte pour qui ne lit aucun message.
+  const [rows] = await requeteAppareilsMessagerie(conn, 'query',
     `SELECT a.id AS appareilId, a.alanyaID, k.identity_key, k.capacite,
             b.version_max AS versionBoite
        FROM conv_participants p
-       JOIN appareils a ON a.alanyaID = p.alanyaID AND a.revoked_at IS NULL
+       JOIN appareils a ON a.alanyaID = p.alanyaID AND a.revoked_at IS NULL /*messagerie*/
        LEFT JOIN e2ee_device_keys k ON k.appareil_id = a.id
        LEFT JOIN e2ee_boites b ON b.conversID = p.conversID AND b.appareil_id = a.id
       WHERE p.conversID = ?`,
