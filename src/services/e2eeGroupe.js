@@ -435,8 +435,60 @@ async function refusChiffreGroupe(conversationID, chiffre, conn = pool) {
   return null;
 }
 
+/**
+ * Message d'un ajout refusé : le nouveau membre ne pourrait rien lire.
+ * Un ou plusieurs comptes ajoutés par un membre ; soi-même par un lien.
+ */
+const MESSAGE_MISE_A_JOUR = {
+  un: 'Ce membre doit d\'abord mettre à jour Alanya',
+  plusieurs: 'Ces membres doivent d\'abord mettre à jour Alanya',
+  soi: 'Mettez d\'abord à jour Alanya pour rejoindre ce groupe',
+};
+
+/**
+ * Parmi ces comptes, ceux qui ne pourraient PAS lire ce groupe s'il est
+ * chiffré : aucun appareil de messagerie actif, ou un appareil sans clés ou
+ * d'une capacité inférieure aux groupes. Les ajouter, c'est leur faire voir
+ * des bulles illisibles sans qu'aucun écran ne leur dise pourquoi — leur
+ * ancienne application ne sait pas l'expliquer. Le serveur refuse donc avant.
+ *
+ * Groupe en clair : `[]`, rien à vérifier (il ne passera en chiffré que
+ * lorsque tous ses membres seront prêts). Coffres de bureau ignorés.
+ */
+async function comptesPasPretsPourGroupe(conversationID, alanyaIDs, conn = pool) {
+  const comptes = [...new Set((alanyaIDs || []).map(Number))].filter((n) => Number.isInteger(n) && n > 0);
+  if (comptes.length === 0) return [];
+  let conv;
+  try {
+    const [rows] = await conn.execute(
+      'SELECT isGroup, e2ee_since FROM conversation WHERE conversID = ?',
+      [conversationID],
+    );
+    conv = rows[0];
+  } catch (e) {
+    if (e && e.code === 'ER_BAD_FIELD_ERROR') return []; // migration 104 absente
+    throw e;
+  }
+  if (!conv || Number(conv.isGroup) !== 1 || !conv.e2ee_since) return [];
+
+  const [appareils] = await requeteAppareilsMessagerie(conn, 'query',
+    `SELECT a.alanyaID, k.capacite
+       FROM appareils a
+       LEFT JOIN e2ee_device_keys k ON k.appareil_id = a.id
+      WHERE a.alanyaID IN (?) AND a.revoked_at IS NULL /*messagerie*/`,
+    [comptes],
+  );
+  return comptes.filter((c) => {
+    const siens = appareils.filter((a) => Number(a.alanyaID) === c);
+    return siens.length === 0
+      || siens.some((a) => a.capacite == null || Number(a.capacite) < CAPACITE_GROUPES);
+  });
+}
+
 module.exports = {
   CAPACITE_GROUPES,
+  MESSAGE_MISE_A_JOUR,
+  comptesPasPretsPourGroupe,
   GroupeRefus,
   motifNonActivable,
   peutDistribuer,

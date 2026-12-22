@@ -28,6 +28,7 @@ const db = {
   links: new Map(),     // id → token
   requests: new Map(),  // `${conv}:${user}` → status
   removed: new Set(),   // `${conv}:${user}`
+  appareils: [],        // { alanyaID, capacite } : téléphones actifs
   users: new Map([[1, 'Propriétaire'], [2, 'Awa'], [3, 'Clarisse'], [4, 'Emmanuel'], [5, 'Mireille'], [6, 'Paul'], [7, 'Zoé']]),
 };
 const membres = (c) => db.members.get(c) || new Map();
@@ -77,6 +78,10 @@ const reponses = [
   [/SELECT alanyaID FROM conv_participants WHERE conversID = \? AND role >= 1/, ([c]) => [[...membres(c)].filter(([, r]) => r >= 1).map(([u]) => ({ alanyaID: u }))]],
   [/INSERT INTO conv_removed_member/, ([c, u]) => { db.removed.add(`${c}:${u}`); return [{ affectedRows: 1 }]; }],
   [/DELETE FROM conv_removed_member/, ([c, ...us]) => { us.forEach((u) => db.removed.delete(`${c}:${u}`)); return [{ affectedRows: 1 }]; }],
+  [/SELECT isGroup, e2ee_since FROM conversation/, ([c]) => {
+    const v = db.convs.get(c);
+    return [v ? [{ isGroup: v.isGroup, e2ee_since: v.e2ee || null }] : []];
+  }],
   [/SELECT hideHistoryForNewMembers FROM conversation/, ([c]) => [[{ hideHistoryForNewMembers: db.convs.get(c).hide }]]],
   [/INSERT IGNORE INTO conv_participants/, ([c, u]) => {
     if (membres(c).has(u)) return [{ affectedRows: 0 }];
@@ -91,6 +96,10 @@ const reponses = [
 remplace('../config/db', {
   execute: async (sql, params = []) => {
     for (const [re, fn] of reponses) if (re.test(sql)) return fn(params);
+    throw new Error(`SQL non simulé : ${sql.replace(/\s+/g, ' ').slice(0, 120)}`);
+  },
+  query: async (sql, [comptes] = []) => {
+    if (/FROM appareils a/.test(sql)) return [db.appareils.filter((a) => comptes.includes(a.alanyaID))];
     throw new Error(`SQL non simulé : ${sql.replace(/\s+/g, ' ').slice(0, 120)}`);
   },
 });
@@ -211,6 +220,17 @@ const groupe = (id, opts = {}) => {
   await svc.oublierRetrait(10, [4]);
   r = await appeler(ctrl.previewInvite, { user: 4, params: { token: jeton } });
   assert.strictEqual(r.body.state, 'can_join');
+
+  // 4 bis. Groupe chiffré : une application trop ancienne n'entre pas.
+  db.convs.get(10).e2ee = new Date('2026-12-22T12:00:00Z');
+  db.appareils = [{ alanyaID: 4, capacite: 2 }];
+  r = await appeler(ctrl.joinByInvite, { user: 4, params: { token: jeton } });
+  assert.strictEqual(r.statusCode, 409);
+  assert.strictEqual(r.body.code, 'E2EE_MISE_A_JOUR_REQUISE');
+  assert.strictEqual(r.body.error, 'Mettez d\'abord à jour Alanya pour rejoindre ce groupe');
+  assert.ok(!membres(10).has(4), 'ni entrée ni demande');
+  db.convs.get(10).e2ee = null;
+  db.appareils = [];
 
   // 5. Approbation.
   db.convs.get(10).approve = 1;

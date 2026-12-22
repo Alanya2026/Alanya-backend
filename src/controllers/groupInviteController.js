@@ -20,6 +20,7 @@
 // pas, pas plus que la bannière « Rester / Quitter » des ajouts par un tiers.
 
 const pool = require('../config/db');
+const { comptesPasPretsPourGroupe, MESSAGE_MISE_A_JOUR } = require('../services/e2eeGroupe');
 const svc = require('../services/groupInviteService');
 const { postSystemMessage, loadUserNames } = require('../utils/systemMessage');
 const { invalidateConversationParticipants } = require('../utils/conversationParticipantsCache');
@@ -193,6 +194,11 @@ async function accepterUne(conversID, userId, adminId, io) {
     [conversID],
   ))[0];
   if (Number(n) >= svc.maxMembres()) return 'GROUP_FULL';
+  // Groupe chiffré : la demande reste en attente tant que l'arrivant n'a pas
+  // une application qui lit les groupes chiffrés.
+  if ((await comptesPasPretsPourGroupe(conversID, [userId])).length > 0) {
+    return 'E2EE_MISE_A_JOUR_REQUISE';
+  }
 
   const tranche = await svc.trancherDemande(conversID, userId, true, adminId);
   if (!tranche) return 'JOIN_REQUEST_NOT_FOUND';
@@ -209,6 +215,7 @@ async function accepterUne(conversID, userId, adminId, io) {
 const ERREURS_DECISION = {
   GROUP_FULL: [409, 'Le groupe est complet'],
   JOIN_REQUEST_NOT_FOUND: [404, 'Cette demande a déjà été traitée'],
+  E2EE_MISE_A_JOUR_REQUISE: [409, MESSAGE_MISE_A_JOUR.un],
 };
 
 const decideJoinRequest = (approve) => async (req, res, next) => {
@@ -250,6 +257,7 @@ const approveAllJoinRequests = async (req, res, next) => {
     for (const r of rows) {
       const code = await accepterUne(conversID, Number(r.alanyaID), req.user.alanyaID, io);
       if (code === 'GROUP_FULL') { full = true; break; }
+      // E2EE_MISE_A_JOUR_REQUISE : la demande reste en attente, on passe.
       if (!code) approved += 1;
     }
     await signalerDemandes(io, conversID);
@@ -317,6 +325,11 @@ const joinByInvite = async (req, res, next) => {
     if (state === 'pending') return res.json({ state });
     if (state === 'full') {
       return res.status(409).json({ error: 'Le groupe est complet', code: 'GROUP_FULL' });
+    }
+    // Groupe chiffré et application trop ancienne pour le lire : refus net,
+    // ni entrée ni demande — l'arrivant n'y verrait que des bulles illisibles.
+    if ((await comptesPasPretsPourGroupe(groupe.conversID, [userId])).length > 0) {
+      return res.status(409).json({ error: MESSAGE_MISE_A_JOUR.soi, code: 'E2EE_MISE_A_JOUR_REQUISE' });
     }
 
     if (groupe.approval) {

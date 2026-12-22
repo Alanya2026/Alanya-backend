@@ -50,5 +50,28 @@ assert.strictEqual(refus({
   assert.strictEqual(await peutDistribuer(5, 3, 1, conn), true, 'administrateur');
   assert.strictEqual(await peutDistribuer(5, 7, 0, conn), true, 'membre qui a activé');
   assert.strictEqual(await peutDistribuer(5, 8, 0, conn), false, 'simple membre');
+
+  // Ajout à un groupe chiffré : seuls les comptes dont TOUS les téléphones
+  // lisent les groupes chiffrés entrent. Coffres ignorés (filtre SQL).
+  const { comptesPasPretsPourGroupe } = require('./e2eeGroupe');
+  const base = (convs, appareils) => ({
+    execute: async (sql, [id]) => [convs[id] ? [convs[id]] : [], []],
+    query: async (sql) => {
+      const filtre = /a\.client <> 'coffre'/.test(sql);
+      return [appareils.filter((a) => !filtre || a.client !== 'coffre'), []];
+    },
+  });
+  const appareils = [
+    { alanyaID: 1, capacite: 3 },
+    { alanyaID: 2, capacite: 3 }, { alanyaID: 2, capacite: 2 }, // un vieux téléphone
+    { alanyaID: 3, capacite: null },                             // jamais publié
+    { alanyaID: 5, capacite: 3 }, { alanyaID: 5, capacite: null, client: 'coffre' },
+  ];
+  const convs = { 9: { isGroup: 1, e2ee_since: new Date() }, 8: { isGroup: 1, e2ee_since: null } };
+  const c = base(convs, appareils);
+  assert.deepStrictEqual(await comptesPasPretsPourGroupe(9, [1, 2, 3, 4, 5], c), [2, 3, 4],
+    '4 : aucun téléphone ; 5 : son Coffre ne compte pas');
+  assert.deepStrictEqual(await comptesPasPretsPourGroupe(8, [2, 3], c), [], 'groupe en clair : rien à vérifier');
+  assert.deepStrictEqual(await comptesPasPretsPourGroupe(9, [], c), []);
   console.log('e2eeGroupe.test.js : OK');
 })().catch((e) => { console.error(e); process.exit(1); });

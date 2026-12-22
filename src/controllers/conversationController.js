@@ -20,6 +20,7 @@ const { evaluateJoinAckMessage } = require('../utils/groupJoinAck');
 const { canAddUser } = require('../services/privacyPrefsService');
 const { releasePublicFiles, groupPhotosOf } = require('../utils/mediaFile');
 const groupInvite = require('../services/groupInviteService');
+const { comptesPasPretsPourGroupe, MESSAGE_MISE_A_JOUR } = require('../services/e2eeGroupe');
 const MAX_BATCH_CONVERSATIONS = 50;
 
 /** Champs par-utilisateur jointés sur cp — inclut consentement / historique (028). */
@@ -659,6 +660,17 @@ const addParticipants = async (req, res, next) => {
           code: 'ADD_ME_POLICY_DENIED',
         });
       }
+    }
+
+    // Groupe chiffré : un compte dont l'application ne lit pas les groupes
+    // chiffrés n'y verrait que des bulles illisibles. Refus avant tout ajout.
+    const pasPrets = await comptesPasPretsPourGroupe(Number(id), toAdd);
+    if (pasPrets.length > 0) {
+      return res.status(409).json({
+        error: pasPrets.length > 1 ? MESSAGE_MISE_A_JOUR.plusieurs : MESSAGE_MISE_A_JOUR.un,
+        code: 'E2EE_MISE_A_JOUR_REQUISE',
+        details: { comptes: pasPrets },
+      });
     }
 
     for (const pid of toAdd) {
