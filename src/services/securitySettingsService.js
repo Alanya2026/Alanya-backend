@@ -37,6 +37,8 @@ const DEFAULTS = Object.freeze({
   id: 1,
   device_binding_enabled: 0,
   signup_email_required: 0,
+  app_niveau_min: 0,
+  app_maj_url: null,
   updated_at: null,
 });
 
@@ -44,6 +46,12 @@ const DEFAULTS = Object.freeze({
 const COLONNES = Object.freeze({
   deviceBindingEnabled: 'device_binding_enabled',
   signupEmailRequired: 'signup_email_required',
+});
+
+/** Réglages qui ne sont pas des interrupteurs (migration 127). */
+const COLONNES_VALEURS = Object.freeze({
+  appNiveauMin: 'app_niveau_min',
+  appMajUrl: 'app_maj_url',
 });
 
 /**
@@ -115,6 +123,12 @@ async function setSecuritySettings(patch) {
     if (typeof patch[champ] !== 'boolean') continue;
     colonnes.push(colonne);
     valeurs.push(patch[champ] ? 1 : 0);
+  }
+  // Valeurs déjà validées par le contrôleur : entier ≥ 0, lien ou null.
+  for (const [champ, colonne] of Object.entries(COLONNES_VALEURS)) {
+    if (patch[champ] === undefined) continue;
+    colonnes.push(colonne);
+    valeurs.push(patch[champ]);
   }
   if (colonnes.length === 0) throw new Error('Aucun réglage de sécurité à écrire');
 

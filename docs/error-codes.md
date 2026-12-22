@@ -67,6 +67,8 @@ sont valides mais rendus par le repli lié au statut HTTP.
 | `DEVICE_NOT_OWNER` | 403 | Appareil non autorisé pour l'action |
 | `ADD_ALREADY_USED` | 409 | Ajout à un appel refusé : une invitation est déjà en cours, ou l'appel est déjà à trois (socket, voir plus bas) |
 | `ADD_ME_POLICY_DENIED` | 403 | La cible refuse l'ajout par code |
+| `E2EE_MISE_A_JOUR_REQUISE` | 409 | Groupe chiffré : le compte ajouté (ou qui rejoint) a une application qui ne lit pas les groupes chiffrés |
+| `APP_MISE_A_JOUR_REQUISE` | 426 | Application en dessous de la version minimale (connexion, inscription, renouvellement du jeton, socket) ; `url` = lien de mise à jour |
 
 ### Réunions
 | Code | Statut | Sens |

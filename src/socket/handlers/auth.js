@@ -1,4 +1,6 @@
 const jwt  = require('jsonwebtoken');
+const appNiveau = require('../../services/appNiveauService');
+const { normalizeClient } = require('../../utils/clientSession');
 const pool = require('../../config/db');
 const pendingCalls = require('../state/pendingCalls');
 const callState = require('../state/callState');
@@ -46,6 +48,20 @@ const socketAuth = (io, socket, userSockets) => {
 
       if (rows.length === 0) {
         return socket.emit('auth:error', { message: 'Utilisateur introuvable, banni ou appareil déconnecté', code: 'AUTH_REJECTED' });
+      }
+
+      // Version minimale (migration 127). L'appareil n'est relu que si un
+      // refus est possible : avec un réglage à 0, rien ne coûte.
+      const refus = await appNiveau.refusNiveau({ niveau: data && data.niveau });
+      if (refus) {
+        let client;
+        if (decoded.appareilId != null) {
+          const [a] = await pool.execute('SELECT * FROM appareils WHERE id = ?', [decoded.appareilId]);
+          if (a[0]) client = normalizeClient(a[0].client, a[0].platform);
+        }
+        if (client !== 'coffre') {
+          return socket.emit('auth:error', { message: refus.error, code: refus.code, url: refus.url });
+        }
       }
 
       const alanyaID = rows[0].alanyaID;

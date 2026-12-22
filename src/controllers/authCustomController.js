@@ -6,6 +6,8 @@ const { generateAccessToken, generateRefreshToken, JWT_REFRESH_SECRET } = requir
 const { normalize } = require('../utils/alanyaPhone');
 const { generateUniquePhone } = require('../services/alanyaPhoneService');
 const deviceSessionService = require('../services/deviceSessionService');
+const appNiveau = require('../services/appNiveauService');
+const { normalizeClient } = require('../utils/clientSession');
 const { isDeviceBindingEnabled, isSignupEmailRequired } = require('../services/securitySettingsService');
 const { emitToUser } = require('../utils/userSocketRegistry');
 const recoveryCode = require('../services/recoveryCodeService');
@@ -145,6 +147,12 @@ const getRegisterConfig = async (req, res) => {
 const register = async (req, res) => {
   try {
     const { email, password, nom, pseudo, idPays, fcm_token, device_ID, hardware_id, device_model, os_system } = req.body;
+
+    // Version minimale (migration 127) : une application trop ancienne ne crée
+    // pas de compte qu'elle ne saurait pas faire fonctionner.
+    if (await appNiveau.bloquerSiTropAncienne(req, res, {
+      client: normalizeClient(req.body.client, os_system),
+    })) return;
 
     if (!password) {
       return res.status(400).json({ error: 'Mot de passe requis', code: 'PASSWORD_REQUIRED' });
@@ -309,6 +317,11 @@ const login = async (req, res) => {
         code: 'DEVICE_ID_REQUIRED',
       });
     }
+
+    // Version minimale (migration 127), avant tout contrôle d'identifiants.
+    if (await appNiveau.bloquerSiTropAncienne(req, res, {
+      client: normalizeClient(req.body.client, os_system),
+    })) return;
 
     const phoneCanonical = normalize(alanyaPhone);
 
@@ -486,16 +499,24 @@ const refreshToken = async (req, res) => {
 
     // Un appareil révoqué ne doit pas pouvoir renouveler indéfiniment son
     // access token — les tokens pré-migration (sans appareilId) passent.
+    // `SELECT *` : la colonne `client` (migration 126) sert à épargner le
+    // Coffre-fort de bureau, sans faire échouer le renouvellement si elle manque.
+    let clientSession;
     if (decoded.appareilId != null) {
       const [appareilRows] = await pool.execute(
-        'SELECT id FROM appareils WHERE id = ? AND alanyaID = ? AND revoked_at IS NULL',
+        'SELECT * FROM appareils WHERE id = ? AND alanyaID = ? AND revoked_at IS NULL',
         [decoded.appareilId, rows[0].alanyaID]
       );
       if (appareilRows.length === 0) {
         return res.status(401).json({ error: 'Appareil déconnecté', code: 'DEVICE_REVOKED' });
       }
+      clientSession = normalizeClient(appareilRows[0].client, appareilRows[0].platform);
       deviceSessionService.touchLastActive(decoded.appareilId);
     }
+
+    // Version minimale (migration 127) : une application trop ancienne ne
+    // renouvelle plus son jeton.
+    if (await appNiveau.bloquerSiTropAncienne(req, res, { client: clientSession })) return;
 
     const tokenPayload    = { alanyaID: rows[0].alanyaID, email: rows[0].email, appareilId: decoded.appareilId ?? null };
     const newAccessToken  = generateAccessToken(tokenPayload);
@@ -746,6 +767,12 @@ const completePasswordReset = async (req, res) => {
       if (!user || user.exclus === 1 || (await isOfficialAccount(user.alanyaID))) {
         return res.json({ message });
       }
+
+      // Version minimale : le mot de passe est changé, mais pas de session
+      // pour une application trop ancienne — elle saura dire de mettre à jour.
+      if (await appNiveau.bloquerSiTropAncienne(req, res, {
+        client: normalizeClient(req.body.client, os_system),
+      })) return;
 
       const appareilId = await deviceSessionService.recordLogin({
         alanyaID: user.alanyaID,

@@ -8,6 +8,9 @@
  * — E-mail obligatoire à l'inscription (migration 117) : activé, `register`
  *   refuse un compte sans adresse e-mail, et l'écran d'inscription de
  *   l'application l'annonce avant la saisie (GET /api/auth/register-config).
+ * — Version minimale de l'application (migration 127) : `appNiveauMin` (0 =
+ *   aucun blocage) et `appMajUrl`, le lien affiché sur l'écran de mise à jour.
+ *   Voir services/appNiveauService.
  *
  * Deux choix d'exploitation à garder en tête en lisant ce fichier :
  *
@@ -37,6 +40,8 @@ const CHAMPS = ['deviceBindingEnabled', 'signupEmailRequired'];
 const _payload = (row) => ({
   deviceBindingEnabled: Number(row.device_binding_enabled) === 1,
   signupEmailRequired: Number(row.signup_email_required) === 1,
+  appNiveauMin: Number(row.app_niveau_min) || 0,
+  appMajUrl: row.app_maj_url || null,
   updatedAt: row.updated_at
     ? new Date(row.updated_at).toISOString()
     : new Date(0).toISOString(),
@@ -70,9 +75,31 @@ const updateSecuritySettings = async (req, res) => {
     patch[champ] = body[champ];
   }
 
+  // Version minimale : un entier, et un lien https (ou rien).
+  if (body.appNiveauMin !== undefined) {
+    const n = body.appNiveauMin;
+    if (!Number.isInteger(n) || n < 0 || n > 100000) {
+      return res.status(400).json({
+        error: 'appNiveauMin doit être un entier entre 0 et 100000',
+        code: 'INVALID_SECURITY_SETTING',
+      });
+    }
+    patch.appNiveauMin = n;
+  }
+  if (body.appMajUrl !== undefined) {
+    const u = body.appMajUrl == null ? '' : String(body.appMajUrl).trim();
+    if (u !== '' && (!/^https:\/\/[^\s]+$/i.test(u) || u.length > 255)) {
+      return res.status(400).json({
+        error: 'appMajUrl doit être un lien https de 255 caractères au plus',
+        code: 'INVALID_SECURITY_SETTING',
+      });
+    }
+    patch.appMajUrl = u === '' ? null : u;
+  }
+
   if (Object.keys(patch).length === 0) {
     return res.status(400).json({
-      error: `Aucun réglage fourni (${CHAMPS.join(' ou ')})`,
+      error: `Aucun réglage fourni (${[...CHAMPS, 'appNiveauMin', 'appMajUrl'].join(', ')})`,
       code: 'INVALID_SECURITY_SETTING',
     });
   }

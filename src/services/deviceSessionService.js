@@ -31,25 +31,8 @@ const _normalizePlatform = (p) => {
   return VALID_PLATFORMS.has(v) ? v : 'unknown';
 };
 
-// Logiciel qui porte la session (migration 126). `coffre` = Coffre-fort de
-// bureau : pas de messagerie, jamais de clés de chiffrement — il ne compte
-// donc pas parmi les appareils qui doivent pouvoir lire un fil chiffré.
-const CLIENT_MESSAGERIE = 'messagerie';
-const CLIENT_COFFRE = 'coffre';
-const VALID_CLIENTS = new Set([CLIENT_MESSAGERIE, CLIENT_COFFRE]);
-// Seule application de bureau distribuée : le Coffre. Un Coffre qui ne
-// déclare pas `client` (versions d'avant la 126) se reconnaît à sa plateforme.
-const PLATEFORMES_COFFRE = new Set(['windows', 'linux']);
-
-/**
- * Le client d'une session : celui déclaré s'il est connu, sinon déduit de la
- * plateforme. Jamais d'erreur : une valeur inconnue vaut l'absence.
- */
-const _normalizeClient = (client, platform) => {
-  const v = String(client || '').trim().toLowerCase();
-  if (VALID_CLIENTS.has(v)) return v;
-  return PLATEFORMES_COFFRE.has(_normalizePlatform(platform)) ? CLIENT_COFFRE : CLIENT_MESSAGERIE;
-};
+// Logiciel qui porte la session (migration 126) : voir utils/clientSession.
+const { CLIENT_MESSAGERIE, CLIENT_COFFRE, normalizeClient: _normalizeClient } = require('../utils/clientSession');
 
 /**
  * Requête avec la colonne `client`, puis sans elle si la migration 126 n'est
