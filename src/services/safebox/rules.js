@@ -7,6 +7,7 @@
 const {
   FAMILIES,
   OPEN_ROOTS,
+  MUSIC_ROOT,
   DEFAULT_EXTENSIONS,
   BLOCK_BYTES,
   MAX_PREVIEW_BYTES,
@@ -84,6 +85,7 @@ function familyOf(ext, extensions) {
  * Albums et Partager acceptent tout, les quatre autres seulement la leur.
  */
 function acceptsFamily(root, famille) {
+  if (root === MUSIC_ROOT) return famille === 'audios';
   return OPEN_ROOTS.includes(root) || root === famille;
 }
 

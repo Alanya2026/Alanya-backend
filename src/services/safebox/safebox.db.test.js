@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -141,17 +141,18 @@ let racinesA;
 let mariage;
 let video;
 
-test('ouverture : six racines, une seule fois même en parallèle', async () => {
+test('ouverture : sept racines (Musique, migration 130), une seule fois même en parallèle', async () => {
   A = await compte('coffre-a');
   B = await compte('coffre-b');
   const vues = await Promise.all([svc.overview(A), svc.overview(A), svc.overview(A)]);
   const [[n]] = await pool.query('SELECT COUNT(*) AS n FROM safebox_folder WHERE alanyaID = ?', [A]);
-  assert.strictEqual(Number(n.n), 6);
+  assert.strictEqual(Number(n.n), 7);
   assert.deepStrictEqual(
     vues[0].roots.map((r) => r.root),
-    ['photos', 'videos', 'audios', 'documents', 'albums', 'partager'],
+    ['photos', 'videos', 'audios', 'documents', 'musique', 'albums', 'partager'],
   );
-  assert.deepStrictEqual(Object.keys(vues[0].quota.byRoot), ['photos', 'videos', 'audios', 'documents', 'albums', 'partager']);
+  assert.deepStrictEqual(Object.keys(vues[0].quota.byRoot),
+    ['photos', 'videos', 'audios', 'documents', 'musique', 'albums', 'partager']);
   assert.deepStrictEqual(vues[0].roots, vues[2].roots);
   assert.strictEqual(vues[0].quota.quotaBytes, 50 * Mio);
   assert.strictEqual(vues[0].quota.usedBytes, 0);
@@ -436,6 +437,33 @@ async function deposerFichier(qui, folderId, name, taille = 10) {
   deposer(r);
   return svc.completeUpload(qui, r.fileId, { key: cle.toString('base64') });
 }
+
+test('Musique (lot 4) : seulement de l\'audio, à la main ; un morceau d\'Audios s\'y déplace', async () => {
+  const M = await compte('musique');
+  const racines = Object.fromEntries((await svc.overview(M)).roots.map((r) => [r.root, r.id]));
+  assert.ok(racines.musique, 'la racine Musique existe');
+  await refuse(svc.reserveUpload(M, {
+    folderId: racines.musique, name: 'acte.pdf', size: 10, plainSize: 10, cipherFormat: 'E2C1',
+  }), 'SAFEBOX_WRONG_FAMILY');
+  await refuse(svc.reserveUpload(M, {
+    folderId: racines.musique, name: 'clip.mp4', size: 10, plainSize: 10, cipherFormat: 'E2C1',
+  }), 'SAFEBOX_WRONG_FAMILY');
+  const chanson = await deposerFichier(M, racines.musique, 'Lumiere.mp3', 30);
+  assert.strictEqual(chanson.family, 'audios', 'le type reste « audios »');
+  // Une liste de lecture : un sous-dossier de Musique, qui n'accepte que l'audio aussi.
+  const liste = await svc.createFolder(M, { parentId: racines.musique, name: 'Gospel' });
+  await refuse(svc.reserveUpload(M, {
+    folderId: liste.id, name: 'photo.jpg', size: 10, plainSize: 10, cipherFormat: 'E2C1',
+  }), 'SAFEBOX_WRONG_FAMILY');
+  const vocal = await deposerFichier(M, racines.audios, 'Vocal.m4a', 20);
+  const deplace = await svc.updateFile(M, vocal.id, { folderId: liste.id });
+  assert.strictEqual(deplace.folderId, liste.id);
+  const v = await svc.overview(M);
+  assert.strictEqual(v.quota.byRoot.musique.files, 2, 'les deux morceaux comptent dans Musique');
+  assert.strictEqual(v.quota.byRoot.audios.files, 0);
+  // Racine verrouillée, comme les autres.
+  await refuse(svc.updateFolder(M, racines.musique, { name: 'Sons' }), 'SAFEBOX_ROOT_LOCKED');
+});
 
 test('six dossiers (24/10/2026) : types acceptés, un contenu à plusieurs endroits compté une fois', async () => {
   const M = await compte('six-dossiers');

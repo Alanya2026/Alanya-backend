@@ -20,7 +20,15 @@ const FAMILIES = Object.freeze(['photos', 'videos', 'audios', 'documents']);
  * Albums et Partager se remplissent à la main et acceptent tout.
  */
 const OPEN_ROOTS = Object.freeze(['albums', 'partager']);
-const ROOTS = Object.freeze([...FAMILIES, ...OPEN_ROOTS]);
+/**
+ * Musique (lot 4, 22/12/2026, migration 130) : un 7e dossier, rempli à la
+ * main, qui n'accepte que l'audio et se joue comme une liste de lecture.
+ * Audios garde les vocaux des discussions.
+ */
+const MUSIC_ROOT = 'musique';
+const ROOTS = Object.freeze([...FAMILIES, MUSIC_ROOT, ...OPEN_ROOTS]);
+/** Les racines d'avant la migration 130, sans Musique. */
+const ROOTS_SANS_MUSIQUE = Object.freeze(ROOTS.filter((r) => r !== MUSIC_ROOT));
 
 /**
  * Extensions acceptées par famille (décision du 15/10/2026 : la famille se
@@ -122,7 +130,9 @@ module.exports = {
   Gio,
   FAMILIES,
   OPEN_ROOTS,
+  MUSIC_ROOT,
   ROOTS,
+  ROOTS_SANS_MUSIQUE,
   DEFAULT_EXTENSIONS,
   DEFAULT_SETTINGS,
   BLOCK_BYTES,

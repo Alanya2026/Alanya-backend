@@ -135,6 +135,23 @@ function createSafeboxService({
    * redémarrer.
    */
   let sixDossiers = false;
+  /**
+   * Les racines de ce serveur : avec Musique une fois la migration 130
+   * appliquée, sans elle avant (l'ordre de déploiement est indifférent).
+   */
+  let musique = null;
+  async function racinesConnues() {
+    if (musique === null) {
+      const [[c]] = await db.query(
+        `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_folder' AND COLUMN_NAME = 'root'
+            AND COLUMN_TYPE LIKE '%''musique''%'`,
+      );
+      musique = Number(c.n) > 0;
+    }
+    return musique ? C.ROOTS : C.ROOTS_SANS_MUSIQUE;
+  }
+
   async function assertSixDossiers() {
     if (sixDossiers) return;
     const [[c]] = await db.query(
@@ -166,9 +183,10 @@ function createSafeboxService({
       );
       return rows;
     };
+    const connues = await racinesConnues();
     let racines = await lire();
-    if (racines.length < C.ROOTS.length || racines.some((r) => !r.path)) {
-      for (const root of C.ROOTS) {
+    if (racines.length < connues.length || racines.some((r) => !r.path)) {
+      for (const root of connues) {
         if (racines.some((r) => r.root === root)) continue;
         // Unique (alanyaID, root_slot) : deux premières visites simultanées
         // n'en créent qu'une.
@@ -253,6 +271,7 @@ function createSafeboxService({
     ready();
     const settings = await getSettings();
     const racines = await ensureAccount(alanyaID);
+    const connues = await racinesConnues();
     const usage = await usageOf(db, alanyaID);
     // Par racine, chaque contenu une fois : dans la première racine où il se
     // trouve, dans l'ordre d'affichage (une photo de Photos ajoutée à un album
@@ -266,12 +285,12 @@ function createSafeboxService({
                 WHERE f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
                 GROUP BY b.id) x
         GROUP BY rang`,
-      [C.ROOTS, alanyaID],
+      [connues, alanyaID],
     );
     const familles = {};
-    for (const root of C.ROOTS) familles[root] = { bytes: 0, files: 0 };
+    for (const root of connues) familles[root] = { bytes: 0, files: 0 };
     for (const r of parRang) {
-      const root = C.ROOTS[Number(r.rang) - 1];
+      const root = connues[Number(r.rang) - 1];
       if (root) familles[root] = { bytes: Number(r.octets), files: Number(r.fichiers) };
     }
     const sonEspace = await espace(alanyaID, settings);
@@ -295,7 +314,7 @@ function createSafeboxService({
         ...usage,
         byRoot: familles,
       },
-      roots: C.ROOTS.map((root) => ({ id: racines[root].id, root })),
+      roots: connues.map((root) => ({ id: racines[root].id, root })),
       limits: {
         maxFileBytes: sonEspace.maxFileBytes,
         blockBytes: C.BLOCK_BYTES,

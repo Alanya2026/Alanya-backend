@@ -105,6 +105,10 @@ test('six dossiers (24/10/2026) : Albums et Partager acceptent tout, avec la fam
   assert.strictEqual(R.acceptsFamily('partager', 'audios'), true);
   assert.strictEqual(R.acceptsFamily('photos', 'videos'), false);
   assert.strictEqual(R.acceptsFamily('videos', 'videos'), true);
+  // Musique (lot 4) : l'audio seulement.
+  assert.strictEqual(R.acceptsFamily('musique', 'audios'), true);
+  for (const f of ['photos', 'videos', 'documents']) assert.strictEqual(R.acceptsFamily('musique', f), false);
+  assert.deepStrictEqual(R.assertFamily('musique', 'chant.mp3', EXT), { ext: 'mp3', famille: 'audios' });
   // Un nom de dossier n'est pas une famille : « albums » ne sort jamais de familyOf.
   for (const ext of ['jpg', 'mp4', 'mp3', 'pdf', 'xyz', '']) {
     assert.ok(['photos', 'videos', 'audios', 'documents'].includes(R.familyOf(ext, EXT)));
