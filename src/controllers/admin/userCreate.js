@@ -19,6 +19,7 @@ const { mailPhoneChange } = require('../../services/phoneChangeNotify');
 const recoveryCode = require('../../services/recoveryCodeService');
 const { _buildUserMailFrom, _appName } = require('./helpers');
 const { ACCOUNT_TYPE } = require('../../constants/accountTypes');
+const { ACCOUNT_TYPES, isSuperAdmin } = require('../../constants/adminRoles');
 const { guardDisplayNames } = require('../../utils/displayNameGuard');
 const { ensureDefaultContactLists } = require('../../utils/defaultContactLists');
 
@@ -164,12 +165,12 @@ const createUser = async (req, res) => {
     }
     const { canonical, tier } = phoneResult;
 
-    const isSuper = (req.user.typeCompte ?? 0) >= 2;
+    const isSuper = isSuperAdmin(req.user.typeCompte);
     let resolvedType = 0;
     if (isSuper && type_compte != null) {
       const t = Number(type_compte);
-      if (![0, 1, 2].includes(t)) {
-        return res.status(400).json({ error: 'type_compte doit être 0, 1 ou 2', code: 'INVALID_ACCOUNT_TYPE' });
+      if (!ACCOUNT_TYPES.includes(t)) {
+        return res.status(400).json({ error: 'type_compte doit être 0, 1, 2, 3 ou 4', code: 'INVALID_ACCOUNT_TYPE' });
       }
       resolvedType = t;
     }

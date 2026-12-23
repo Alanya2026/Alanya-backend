@@ -34,7 +34,7 @@ const LAYOUT = {
 
 LAYOUT.contentW = LAYOUT.pageW - LAYOUT.margin * 2;
 
-const ROLE_LABELS = { 0: 'Utilisateur', 1: 'Admin', 2: 'Super Admin' };
+const ROLE_LABELS = { 0: 'Utilisateur', 1: 'Admin', 2: 'Super Admin', 3: 'Gestionnaire du coffre-fort', 4: 'Gestionnaire des diffusions' };
 const ACCOUNT_LABELS = { 0: 'Personnel', 1: 'Business', 2: 'Officiel' };
 
 module.exports = {

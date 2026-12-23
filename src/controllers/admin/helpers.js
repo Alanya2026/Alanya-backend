@@ -19,7 +19,7 @@ const _MESSAGE_TYPE_LABELS = [
   'Contact',
 ];
 const _STATUS_TYPE_LABELS  = ['Texte', 'Image', 'Vidéo'];
-const _ROLE_LABELS = { 0: 'Utilisateur', 1: 'Admin', 2: 'Super-admin' };
+const _ROLE_LABELS = { 0: 'Utilisateur', 1: 'Admin', 2: 'Super-admin', 3: 'Gestionnaire du coffre-fort', 4: 'Gestionnaire des diffusions' };
 
 // Conversion sûre des agrégats SQL (SUM peut renvoyer NULL ou une string)
 const _num = (v) => Number(v) || 0;

@@ -51,9 +51,19 @@ const REPORTS_FROM = `
  * modération se compte en milliers de lignes, et le jour où ce ne sera plus
  * vrai, c'est un index `FULLTEXT` qu'il faudra, pas une clause de plus.
  */
-function buildReportsWhere(query) {
+/**
+ * Un signalement de fichier du coffre-fort : celui d'un message de type 11
+ * (carte d'un partage). Le gestionnaire du coffre ne voit que ceux-là.
+ */
+const SAFEBOX_MSG_TYPE = 11;
+
+function buildReportsWhere(query, { safeboxOnly = false } = {}) {
   const where = [];
   const params = [];
+  if (safeboxOnly) {
+    where.push('m.type = ?');
+    params.push(SAFEBOX_MSG_TYPE);
+  }
 
   const state = String(query.state || '');
   if (STATES.includes(state)) {
@@ -82,13 +92,21 @@ function buildReportsWhere(query) {
   };
 }
 
-const getReports = async (req, res) => {
+const getReports = (req, res) => listerSignalements(req, res, {});
+
+/**
+ * GET /api/admin/safebox/reports — la même file, réduite aux fichiers du
+ * coffre (gestionnaire du coffre-fort, 22/12/2026).
+ */
+const getSafeboxReports = (req, res) => listerSignalements(req, res, { safeboxOnly: true });
+
+async function listerSignalements(req, res, portee) {
   try {
     const pageN = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limitN = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const offset = (pageN - 1) * limitN;
 
-    const { whereSql, params } = buildReportsWhere(req.query);
+    const { whereSql, params } = buildReportsWhere(req.query, portee);
 
     // Les plus anciens d'abord parmi les ouverts : une file de modération se
     // vide par le bas, sinon les signalements du jour enterrent ceux d'hier.
@@ -146,7 +164,7 @@ const getReports = async (req, res) => {
     const { whereSql: openWhere, params: openParams } = buildReportsWhere({
       ...req.query,
       state: '',
-    });
+    }, portee);
     // `open_count` et non `open` : le second est un mot-clé MySQL, et un alias
     // qui heurte l'analyseur ne se voit qu'à l'exécution.
     const [[{ open_count: openCount }]] = await pool.query(
@@ -160,6 +178,28 @@ const getReports = async (req, res) => {
     console.error('[Admin] getReports error:', error.message);
     res.status(500).json({ error: 'Erreur serveur', code: 'INTERNAL' });
   }
+}
+
+/** Le signalement est-il celui d'un fichier du coffre ? (404 sinon, pour le gestionnaire) */
+async function estSignalementCoffre(id) {
+  const [[r]] = await pool.query(
+    'SELECT m.type FROM report r JOIN message m ON m.msgID = r.target_msg_id WHERE r.id = ?',
+    [id],
+  );
+  return Boolean(r) && Number(r.type) === SAFEBOX_MSG_TYPE;
+}
+
+/** Les routes /safebox/reports/:id/… : hors coffre, le signalement n'existe pas. */
+const seulementCoffre = (handler) => async (req, res) => {
+  try {
+    if (!(await estSignalementCoffre(req.params.id))) {
+      return res.status(404).json({ error: 'Signalement introuvable', code: 'REPORT_NOT_FOUND' });
+    }
+  } catch (error) {
+    console.error('[Admin] signalement du coffre :', error.message);
+    return res.status(500).json({ error: 'Erreur serveur', code: 'INTERNAL' });
+  }
+  return handler(req, res);
 };
 
 /** Historique des décisions prises sur un signalement. */
@@ -222,4 +262,17 @@ const postReportAction = async (req, res) => {
   }
 };
 
-module.exports = { getReports, getReportActions, postReportAction, ACTIONS, STATES };
+const getSafeboxReportActions = seulementCoffre(getReportActions);
+const postSafeboxReportAction = seulementCoffre(postReportAction);
+
+module.exports = {
+  getReports,
+  getReportActions,
+  postReportAction,
+  getSafeboxReports,
+  getSafeboxReportActions,
+  postSafeboxReportAction,
+  buildReportsWhere,
+  ACTIONS,
+  STATES,
+};

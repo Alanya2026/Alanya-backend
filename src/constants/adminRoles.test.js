@@ -45,6 +45,63 @@ assert.strictEqual(can(ROLE_ADMIN, 'users.read'), true);
 assert.strictEqual(can(ROLE_ADMIN, 'audit.read'), true);
 assert.strictEqual(can(ROLE_ADMIN, 'media.delete'), true);
 
+/* ── Les deux profils limités (22/12/2026) ───────────────────────────── */
+const {
+  ROLE_SAFEBOX_MANAGER: COFFRE,
+  ROLE_BROADCAST_MANAGER: DIFFUSION,
+  ACCOUNT_TYPES,
+  isSuperAdmin,
+} = require('./adminRoles');
+assert.deepStrictEqual(ACCOUNT_TYPES, [0, 1, 2, 3, 4]);
+// Numérotés après le super-admin, jamais pris pour lui.
+assert.strictEqual(isSuperAdmin(2), true);
+for (const t of [0, 1, 3, 4, '3', undefined]) assert.strictEqual(isSuperAdmin(t), false, `${t} n'est pas super-admin`);
+// Le coffre : sa page, les demandes d'aide du PIN, les fiches en lecture, ses
+// signalements et leur suppression.
+for (const p of ['safebox.read', 'safebox.pin', 'safebox.reports', 'safebox.delete', 'users.read', 'profile.read']) {
+  assert.ok(can(COFFRE, p), `le gestionnaire du coffre devrait détenir ${p}`);
+}
+// Les diffusions : envoyer, la bienvenue, l'aide à la rédaction, le ciblage.
+for (const p of ['broadcasts.read', 'broadcasts.send', 'broadcasts.cancel', 'welcome.read', 'welcome.publish',
+  'ai.editorial', 'villes.read', 'official.read', 'profile.password']) {
+  assert.ok(can(DIFFUSION, p), `le gestionnaire des diffusions devrait détenir ${p}`);
+}
+// Rien hors de leur domaine.
+for (const p of ['broadcasts.send', 'welcome.read', 'reports.read', 'users.ban', 'users.role', 'users.export',
+  'safebox.settings', 'settings.read', 'stats.read']) {
+  assert.ok(!can(COFFRE, p), `le gestionnaire du coffre ne devrait pas détenir ${p}`);
+}
+for (const p of ['safebox.read', 'safebox.delete', 'users.read', 'reports.read', 'users.role', 'official.create',
+  'billing.settings', 'stats.read']) {
+  assert.ok(!can(DIFFUSION, p), `le gestionnaire des diffusions ne devrait pas détenir ${p}`);
+}
+// Le super-admin détient tout ce que détiennent les deux gestionnaires.
+for (const p of [...permissionsFor(COFFRE), ...permissionsFor(DIFFUSION)]) {
+  assert.ok(can(ROLE_SUPER_ADMIN, p), `le super-admin devrait détenir ${p}`);
+}
+// Le retrait du PIN quitte safebox.settings : l'admin ne l'a toujours pas.
+assert.strictEqual(can(ROLE_ADMIN, 'safebox.pin'), false);
+assert.strictEqual(can(ROLE_ADMIN, 'safebox.reports'), true, 'l\'admin garde les signalements du coffre');
+
+// Le garde super-admin ne laisse pas passer un gestionnaire.
+{
+  const { superAdminAuth } = require('../middleware/adminAuth');
+  const essai = (typeCompte) => {
+    let passe = false;
+    let statut = null;
+    superAdminAuth(
+      { user: { typeCompte } },
+      { status(s) { statut = s; return { json() {} }; } },
+      () => { passe = true; },
+    );
+    return passe ? 'passe' : statut;
+  };
+  assert.strictEqual(essai(2), 'passe');
+  assert.strictEqual(essai(3), 403);
+  assert.strictEqual(essai(4), 403);
+  assert.strictEqual(essai(1), 403);
+}
+
 /* ── Chaque route déclare sa permission ──────────────────────────────── */
 // C'est le garde-fou du chantier : une route ajoutée sans `requirePermission`
 // fait échouer ce test au lieu de s'ouvrir silencieusement à tout admin.

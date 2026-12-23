@@ -50,6 +50,10 @@ const ADMIN_PERMISSIONS = [
   // super-admin, depuis la fiche du compte.
   'reports.read',
   'reports.handle',
+  // Les signalements de fichiers du coffre-fort : voir le fichier, retirer
+  // ses partages, les classer. Détenu aussi par le gestionnaire du coffre,
+  // qui n'a pas accès aux autres signalements (routes /safebox/reports).
+  'safebox.reports',
 
   // Exports — contiennent des données personnelles. Restent au niveau admin
   // parce qu'ils y étaient ; à réexaminer, c'est la permission la plus proche
@@ -118,6 +122,9 @@ const SUPER_ADMIN_ONLY = [
   // Réglages du coffre-fort : l'espace offert à chaque inscrit, donc la
   // facture MEGA. Au niveau des purges, pour la même raison.
   'safebox.settings',
+  // Retirer le code PIN d'un inscrit, sur sa demande d'aide ouverte depuis
+  // 24 h (21/12/2026). Aussi au gestionnaire du coffre (22/12/2026).
+  'safebox.pin',
   // Supprimer partout un fichier signalé du coffre, copies enregistrées par
   // d'autres comprises : irréversible, MEGA ne garde aucune copie.
   'safebox.delete',
@@ -162,6 +169,49 @@ const SUPER_ADMIN_ONLY = [
 const ROLE_USER = 0;
 const ROLE_ADMIN = 1;
 const ROLE_SUPER_ADMIN = 2;
+// Deux profils limités (décision du 22/12/2026) : un seul domaine chacun.
+// Numérotés après le super-admin, mais JAMAIS au-dessus de lui : toute
+// comparaison « >= 2 » pour dire « super-admin » est une faute (voir
+// superAdminAuth et controllers/admin/users.js).
+const ROLE_SAFEBOX_MANAGER = 3;
+const ROLE_BROADCAST_MANAGER = 4;
+
+/** Son propre compte : tout profil d'administration y a droit. */
+const PROFILE_PERMISSIONS = ['profile.read', 'profile.update', 'profile.password'];
+
+/**
+ * Gestionnaire du coffre-fort : la page Coffre-fort, les demandes d'aide pour
+ * le code PIN, les fiches des inscrits en lecture seule (savoir qui demande),
+ * les signalements de fichiers du coffre, et leur suppression partout.
+ */
+const SAFEBOX_MANAGER_PERMISSIONS = [
+  ...PROFILE_PERMISSIONS,
+  'users.read',
+  'safebox.read',
+  'safebox.pin',
+  'safebox.reports',
+  'safebox.delete',
+];
+
+/**
+ * Gestionnaire des diffusions : préparer, envoyer et annuler les diffusions,
+ * les messages de bienvenue, l'aide à la rédaction ; les villes (ciblage) et
+ * le compte officiel (expéditeur) en lecture.
+ */
+const BROADCAST_MANAGER_PERMISSIONS = [
+  ...PROFILE_PERMISSIONS,
+  'broadcasts.read',
+  'broadcasts.send',
+  'broadcasts.cancel',
+  'welcome.read',
+  'welcome.draft',
+  'welcome.publish',
+  'welcome.backfill',
+  'welcome.status',
+  'ai.editorial',
+  'villes.read',
+  'official.read',
+];
 
 const ROLES = {
   [ROLE_ADMIN]: {
@@ -174,7 +224,25 @@ const ROLES = {
     label: 'Super-administrateur',
     permissions: new Set([...ADMIN_PERMISSIONS, ...SUPER_ADMIN_ONLY]),
   },
+  [ROLE_SAFEBOX_MANAGER]: {
+    name: 'safebox-manager',
+    label: 'Gestionnaire du coffre-fort',
+    permissions: new Set(SAFEBOX_MANAGER_PERMISSIONS),
+  },
+  [ROLE_BROADCAST_MANAGER]: {
+    name: 'broadcast-manager',
+    label: 'Gestionnaire des diffusions',
+    permissions: new Set(BROADCAST_MANAGER_PERMISSIONS),
+  },
 };
+
+/** Les rôles qu'un super-admin peut donner : 0 à 4. */
+const ACCOUNT_TYPES = [ROLE_USER, ROLE_ADMIN, ROLE_SUPER_ADMIN, ROLE_SAFEBOX_MANAGER, ROLE_BROADCAST_MANAGER];
+
+/** Le seul test qui dise « super-admin ». */
+function isSuperAdmin(typeCompte) {
+  return Number(typeCompte) === ROLE_SUPER_ADMIN;
+}
 
 /** Toutes les permissions connues — sert à refuser une faute de frappe. */
 const ALL_PERMISSIONS = new Set([...ADMIN_PERMISSIONS, ...SUPER_ADMIN_ONLY]);
@@ -197,6 +265,12 @@ module.exports = {
   ROLE_USER,
   ROLE_ADMIN,
   ROLE_SUPER_ADMIN,
+  ROLE_SAFEBOX_MANAGER,
+  ROLE_BROADCAST_MANAGER,
+  ACCOUNT_TYPES,
+  SAFEBOX_MANAGER_PERMISSIONS,
+  BROADCAST_MANAGER_PERMISSIONS,
+  isSuperAdmin,
   ROLES,
   ADMIN_PERMISSIONS,
   SUPER_ADMIN_ONLY,

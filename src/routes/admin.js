@@ -45,7 +45,10 @@ const {
   getE2eeSettings,
   updateE2eeSettings,
 } = require('../controllers/admin/e2eeSettings');
-const { getReports, getReportActions, postReportAction } = require('../controllers/admin/reports');
+const {
+  getReports, getReportActions, postReportAction,
+  getSafeboxReports, getSafeboxReportActions, postSafeboxReportAction,
+} = require('../controllers/admin/reports');
 const {
   adminLogin,
   getStats,
@@ -347,11 +350,11 @@ router.get('/users/:id/safebox',           adminAuth, requirePermission('safebox
  * @swagger
  * /api/admin/users/{id}/safebox/pin:
  *   delete:
- *     summary: Coffre-fort — retirer le code PIN d'un inscrit qui n'a plus accès à son e-mail (super-admin, journalisé, inscrit prévenu)
+ *     summary: Coffre-fort — retirer le code PIN d'un inscrit qui n'a plus accès à son e-mail (super-admin ou gestionnaire du coffre-fort, `safebox.pin` ; journalisé, inscrit prévenu)
  *     tags: [Admin]
  *     security: [{ bearerAuth: [] }]
  */
-router.delete('/users/:id/safebox/pin',    adminAuth, requirePermission('safebox.settings'), deleteUserSafeboxPin);
+router.delete('/users/:id/safebox/pin',    adminAuth, requirePermission('safebox.pin'), deleteUserSafeboxPin);
 
 /**
  * @swagger
@@ -933,9 +936,29 @@ router.post('/reports/:id/actions',        adminAuth, requirePermission('reports
  *     summary: "Supprimer le fichier signalé partout, copies enregistrées comprises (super-admin)"
  *     tags: [Admin]
  */
-router.get('/reports/:id/safebox',         adminAuth, requirePermission('reports.read'), getReportSafebox);
-router.post('/reports/:id/safebox/revoke', adminAuth, requirePermission('reports.handle'), revokeReportSafebox);
+// `safebox.reports` : l'admin et le super-admin (comme avant, avec
+// reports.read et reports.handle), et le gestionnaire du coffre-fort.
+router.get('/reports/:id/safebox',         adminAuth, requirePermission('safebox.reports'), getReportSafebox);
+router.post('/reports/:id/safebox/revoke', adminAuth, requirePermission('safebox.reports'), revokeReportSafebox);
 router.post('/reports/:id/safebox/delete', adminAuth, requirePermission('safebox.delete'), deleteReportSafebox);
+
+/**
+ * @swagger
+ * /api/admin/safebox/reports:
+ *   get:
+ *     summary: "La file de modération réduite aux fichiers du coffre (gestionnaire du coffre-fort)"
+ *     tags: [Admin]
+ * /api/admin/safebox/reports/{id}/actions:
+ *   get:
+ *     summary: "Historique d'un signalement de fichier du coffre (404 hors coffre)"
+ *     tags: [Admin]
+ *   post:
+ *     summary: "Classer un signalement de fichier du coffre (404 hors coffre)"
+ *     tags: [Admin]
+ */
+router.get('/safebox/reports',              adminAuth, requirePermission('safebox.reports'), getSafeboxReports);
+router.get('/safebox/reports/:id/actions',  adminAuth, requirePermission('safebox.reports'), getSafeboxReportActions);
+router.post('/safebox/reports/:id/actions', adminAuth, requirePermission('safebox.reports'), postSafeboxReportAction);
 
 /**
  * @swagger

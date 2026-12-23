@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
-const { ALL_PERMISSIONS, can } = require('../constants/adminRoles');
+const { ALL_PERMISSIONS, can, isSuperAdmin } = require('../constants/adminRoles');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'talky-secret-key-change-in-production';
 
@@ -57,8 +57,9 @@ const adminAuth = async (req, res, next) => {
 };
 
 // Exige type_compte === 2 (super-admin). À utiliser APRÈS adminAuth.
+// Jamais « >= 2 » : les gestionnaires (3, 4) sont numérotés après lui.
 const superAdminAuth = (req, res, next) => {
-  if (!req.user || (req.user.typeCompte ?? 0) < 2) {
+  if (!req.user || !isSuperAdmin(req.user.typeCompte)) {
     return res.status(403).json({ error: 'Accès super-admin requis', code: 'INSUFFICIENT_ROLE' });
   }
   next();

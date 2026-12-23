@@ -374,7 +374,7 @@ const getUserSafebox = async (req, res) => {
 };
 
 /**
- * DELETE /api/admin/users/:id/safebox/pin — super-admin (21/12/2026) : retire
+ * DELETE /api/admin/users/:id/safebox/pin — super-admin (21/12/2026) et gestionnaire du coffre-fort (22/12/2026), permission `safebox.pin` : retire
  * le code PIN d'un inscrit qui n'a plus accès à son e-mail, SEULEMENT s'il l'a
  * demandé depuis son application il y a au moins 24 heures (409
  * SAFEBOX_PIN_HELP_REQUIRED, SAFEBOX_PIN_HELP_TOO_EARLY). Journalisé

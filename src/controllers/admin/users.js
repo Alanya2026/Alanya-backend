@@ -4,6 +4,7 @@ const { publicFilesOfUser, releasePublicFiles } = require('../../utils/mediaFile
 const { releaseRingtones } = require('../../services/ringtoneFiles');
 const { _notifyUserAccountAction } = require('./helpers');
 const { ACCOUNT_TYPE } = require('../../constants/accountTypes');
+const { ACCOUNT_TYPES, isSuperAdmin } = require('../../constants/adminRoles');
 const { parseSoclePayload } = require('../../utils/soclePayload');
 const { invalidateOfficialAccountCache } = require('../../utils/officialAccountGuard');
 const { guardDisplayNames } = require('../../utils/displayNameGuard');
@@ -139,7 +140,7 @@ const banUser = async (req, res) => {
       [id]
     );
     if (users.length === 0) return res.status(404).json({ error: 'Utilisateur introuvable', code: 'USER_NOT_FOUND' });
-    if ((users[0].type_compte ?? 0) >= 2) {
+    if (isSuperAdmin(users[0].type_compte)) {
       return res.status(403).json({ error: 'Impossible de bannir un super-admin', code: 'CANNOT_TARGET_SUPERADMIN' });
     }
     const [result] = await pool.execute(
@@ -182,16 +183,17 @@ const unbanUser = async (req, res) => {
   }
 };
 
-// Promouvoir ou rétrograder un utilisateur (type_compte = 0, 1 ou 2). Super-admin uniquement.
+// Changer le rôle d'un compte (type_compte 0 à 4, constants/adminRoles.js).
+// Super-admin uniquement.
 const setAccountType = async (req, res) => {
   try {
     const { id } = req.params;
     const { type_compte } = req.body || {};
     const t = Number(type_compte);
-    if (![0, 1, 2].includes(t)) {
-      return res.status(400).json({ error: 'type_compte doit être 0, 1 ou 2', code: 'INVALID_ACCOUNT_TYPE' });
+    if (!ACCOUNT_TYPES.includes(t)) {
+      return res.status(400).json({ error: 'type_compte doit être 0, 1, 2, 3 ou 4', code: 'INVALID_ACCOUNT_TYPE' });
     }
-    if (Number(id) === req.user.alanyaID && t < 2) {
+    if (Number(id) === req.user.alanyaID && !isSuperAdmin(t)) {
       return res.status(400).json({ error: 'Impossible de se rétrograder soi-même', code: 'CANNOT_TARGET_SELF' });
     }
     const [users] = await pool.execute(
@@ -199,7 +201,7 @@ const setAccountType = async (req, res) => {
       [id]
     );
     if (users.length === 0) return res.status(404).json({ error: 'Utilisateur introuvable', code: 'USER_NOT_FOUND' });
-    if ((users[0].type_compte ?? 0) >= 2 && t < 2) {
+    if (isSuperAdmin(users[0].type_compte) && !isSuperAdmin(t)) {
       return res.status(403).json({ error: 'Impossible de rétrograder un super-admin', code: 'CANNOT_TARGET_SUPERADMIN' });
     }
     const [result] = await pool.execute(
