@@ -28,6 +28,7 @@ const {
   marqueRemises,
   attacheChiffre,
 } = require('./messageEnvelopes');
+const { TEXTE_REMPLACEMENT } = require('./groupeRetardataires');
 
 const b64 = (n, r = 7) => Buffer.alloc(n, r).toString('base64');
 const MON_APPAREIL = 10;
@@ -346,15 +347,20 @@ assert.strictEqual(
   assert.strictEqual(await attacheChiffre(aucuneRequete, enClair, 20), enClair);
   assert.ok(!('body' in enClair[0]), 'une ligne en clair ne reçoit pas de corps');
 
-  // Sans appareil sur le jeton (session d'avant la migration 026), on ne
-  // greffe rien plutôt que de deviner : il n'y a pas d'enveloppe à servir.
-  assert.strictEqual((await attacheChiffre(aucuneRequete, [{ msgID: 1, enc_version: 1 }], null))[0].body, undefined);
+  // Sans appareil sur le jeton (session d'avant la migration 026) : une
+  // application ancienne, qui ne lit rien de chiffré. Texte de remplacement,
+  // sans requête (utils/groupeRetardataires).
+  const sansAppareil = await attacheChiffre(aucuneRequete, [{ msgID: 1, enc_version: 1 }], null);
+  assert.strictEqual(sansAppareil[0].body, undefined);
+  assert.strictEqual(sansAppareil[0].content, TEXTE_REMPLACEMENT);
+  assert.strictEqual(sansAppareil[0].enc_version, 0);
   await attacheChiffre(aucuneRequete, [], 20);
 
   // Page mixte : seules les lignes chiffrées sont lues et greffées.
   const lues = [];
   const connPage = {
     async query(sql, params) {
+      if (/e2ee_device_keys/.test(sql)) return [[{ capacite: 3 }], []];
       lues.push({ sql, params });
       if (/message_e2ee/.test(sql)) {
         return [[{ msgID: 7, body: Buffer.alloc(8, 1), nonce: Buffer.alloc(12, 2) }], []];
@@ -401,6 +407,40 @@ assert.strictEqual(
     !lues.some((l) => /UPDATE/.test(l.sql)),
     'aucune écriture pendant une lecture d\'historique',
   );
+
+  // ── Appareils en retard (utils/groupeRetardataires) ────────────────────
+  const corpsGroupe = { msgID: 30, body: Buffer.alloc(8, 1), nonce: Buffer.alloc(12, 2), cle_version: 2 };
+  const corpsDeux = { msgID: 31, body: Buffer.alloc(8, 1), nonce: Buffer.alloc(12, 2) };
+  const connRetard = (capacite) => ({
+    async query(sql) {
+      if (/e2ee_device_keys/.test(sql)) return [capacite == null ? [] : [{ capacite }], []];
+      if (/message_e2ee/.test(sql)) return [[corpsGroupe, corpsDeux], []];
+      if (/message_envelope/.test(sql)) {
+        return [[{ msgID: 31, appareil_id: 20, header: '{}', env_type: 2, wrapped_key: Buffer.alloc(48, 3) }], []];
+      }
+      return [[], []];
+    },
+  });
+  const pageRetard = () => [
+    { msgID: 29, enc_version: 0, content: 'en clair' },
+    { msgID: 30, enc_version: 1, content: null, type: 1, mediaUrl: '/u/a.jpg' },
+    { msgID: 31, enc_version: 1, content: null },
+  ];
+  // Sans clés : tout le chiffré devient le texte de remplacement.
+  const sansCles = await attacheChiffre(connRetard(null), pageRetard(), 20);
+  assert.strictEqual(sansCles[0].content, 'en clair');
+  assert.strictEqual(sansCles[1].content, TEXTE_REMPLACEMENT);
+  assert.strictEqual(sansCles[1].mediaUrl, null);
+  assert.strictEqual(sansCles[2].content, TEXTE_REMPLACEMENT);
+  // Capacité des fils à deux, pas des groupes : seul le message de groupe est remplacé.
+  const capDeux = await attacheChiffre(connRetard(2), pageRetard(), 20);
+  assert.strictEqual(capDeux[1].content, TEXTE_REMPLACEMENT);
+  assert.strictEqual(capDeux[1].body, undefined);
+  assert.ok(capDeux[2].body && capDeux[2].envelope, 'le fil à deux reste servi chiffré');
+  // À jour : les deux sont servis chiffrés.
+  const aJour = await attacheChiffre(connRetard(3), pageRetard(), 20);
+  assert.strictEqual(aJour[1].body.cleVersion, 2);
+  assert.strictEqual(aJour[1].content, null);
 
   console.log('messageEnvelopes.test.js OK');
 })().catch((e) => {

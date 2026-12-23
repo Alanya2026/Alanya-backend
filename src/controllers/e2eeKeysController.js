@@ -24,6 +24,7 @@ const { appareilsDeConversation } = require('../utils/conversationDevices');
 const { activerSiEligible } = require('../services/e2eeActivation');
 const pool = require('../config/db');
 const { attacheChiffre } = require('../utils/messageEnvelopes');
+const { demanderBoites, CAPACITE_GROUPES } = require('../services/e2eeGroupe');
 
 /**
  * Exige un `appareilId` sur le jeton.
@@ -61,6 +62,13 @@ const postKeys = async (req, res) => {
   try {
     const r = await publieBundle(appareilId, req.user.alanyaID, req.body || {});
     res.json(r);
+    // Membre en retard qui vient de mettre à jour : la clé de ses groupes
+    // chiffrés lui est demandée tout de suite (services/e2eeGroupe).
+    if (Number(req.body && req.body.capacite) >= CAPACITE_GROUPES) {
+      setImmediate(() => {
+        demanderBoites(req.app.get('io'), req.user.alanyaID, appareilId).catch(() => {});
+      });
+    }
   } catch (e) {
     repondErreur(res, e, 'publication');
   }

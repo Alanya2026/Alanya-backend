@@ -2,9 +2,10 @@ const pool = require('../config/db');
 const { fail } = require('../utils/apiError');
 const { peutPublier } = require('../services/e2eeSettingsService');
 const {
-  refusEnvoi, refusModification, refusTransfert, filChiffre, erreurRefus,
+  refusEnvoi, refusModification, refusTransfert, filChiffre, etatFil, erreurRefus,
 } = require('../utils/e2eePolicy');
 const { refusChiffreGroupe } = require('../services/e2eeGroupe');
+const { appareilsPrets, emettreGroupeChiffre } = require('../utils/groupeRetardataires');
 const { deleteMediaFile } = require('../utils/mediaFile');
 const { notifyNewMessage } = require('../services/notificationService');
 const { evaluateDirectMessageSend } = require('../utils/blockUtils');
@@ -190,11 +191,20 @@ const _deliverMessage = async (req, conversationID, senderID, msg, fields, silen
         'SELECT alanyaID FROM conv_participants WHERE conversID = ? AND alanyaID != ?',
         [conversationID, senderID]
       );
-      if (participants.length > 0) {
-        io.to(participants.map((p) => `user_${p.alanyaID}`))
-          .emit('message:received', { ...msg, body });
-      }
-      _emitSenderAck(req, senderID, { ...msg, body });
+      // Membres en retard (application trop ancienne) : un texte de
+      // remplacement à la place du corps (`utils/groupeRetardataires`).
+      const destinataires = participants.map((p) => Number(p.alanyaID));
+      const prets = await appareilsPrets([senderID, ...destinataires]);
+      emettreGroupeChiffre(io, {
+        comptes: destinataires, prets, evenement: 'message:received', charge: { ...msg, body },
+      });
+      const clientId = msg.clientID ?? msg.clientId ?? null;
+      emettreGroupeChiffre(io, {
+        comptes: [senderID],
+        prets,
+        evenement: 'message:sent',
+        charge: { ...msg, body, clientId, clientID: clientId, msgID: msg.msgID },
+      });
     } else if (chiffre) {
       // Une émission par appareil : le corps est commun mais la clé de
       // contenu est scellée séparément pour chacun. Même routage que le
@@ -356,8 +366,10 @@ const _persistMessage = async (conn, conversationID, senderID, fields) => {
   // chiffré. Après l'appartenance — un non-membre n'apprend pas l'état du
   // fil —, et AVANT toute écriture. Même règle que `message:send`, et que le
   // transfert, qui passe par ici. Voir `utils/e2eePolicy`.
+  const fil = await etatFil(conversationID, conn || pool);
   const refusE2ee = refusEnvoi({
-    filChiffre: await filChiffre(conversationID, conn || pool),
+    filChiffre: fil.chiffre,
+    groupe: fil.groupe,
     chiffre,
     type,
     content,

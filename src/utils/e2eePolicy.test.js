@@ -53,9 +53,22 @@ assert.strictEqual(
   CONVERSATION_CHIFFREE,
 );
 
-// Un média SANS texte passe : le fichier n'est pas encore chiffré (étape 4).
+// Fil à deux : un média SANS texte passe (appareil qui ne lit pas encore
+// les fichiers chiffrés).
 assert.strictEqual(refusEnvoi({ filChiffre: true, type: 1, content: null }), null);
 assert.strictEqual(refusEnvoi({ filChiffre: true, type: 1, content: '   ' }), null, 'espaces seuls');
+
+// Groupe chiffré : tout envoi en clair est refusé, média compris — c'est
+// celui d'un membre en retard (utils/groupeRetardataires).
+assert.strictEqual(refusEnvoi({ filChiffre: true, groupe: true, type: 1, content: null }), CONVERSATION_CHIFFREE);
+assert.strictEqual(refusEnvoi({ filChiffre: true, groupe: true, type: 2, content: '' }), CONVERSATION_CHIFFREE);
+assert.strictEqual(refusEnvoi({ filChiffre: true, groupe: true, content: 'bonjour' }), CONVERSATION_CHIFFREE);
+// …sauf autocollant et partage du coffre, réécrits par le serveur.
+assert.strictEqual(refusEnvoi({ filChiffre: true, groupe: true, type: 10, content: '{"sid":4}' }), null);
+assert.strictEqual(refusEnvoi({ filChiffre: true, groupe: true, type: 11, content: '{"fid":4}' }), null);
+// Corps chiffré : accepté ; groupe en clair : rien ne change.
+assert.strictEqual(refusEnvoi({ filChiffre: true, groupe: true, chiffre: CORPS }), null);
+assert.strictEqual(refusEnvoi({ filChiffre: false, groupe: true, type: 1, content: null }), null);
 
 // Autocollant et partage du coffre : contenu réécrit par le serveur.
 assert.strictEqual(refusEnvoi({ filChiffre: true, type: 10, content: '{"sid":4}' }), null);
