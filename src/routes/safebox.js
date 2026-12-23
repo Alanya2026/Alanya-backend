@@ -258,10 +258,11 @@ router.get('/usage', auth, verrou, lecture, c.usage);
  * @swagger
  * /api/safebox/shares:
  *   post:
- *     summary: "Partager dans une discussion dont je suis membre — { conversationId, fileId | fileIds + title | folderId }"
+ *     summary: "Partager dans une discussion dont je suis membre — { conversationId, fileId | fileIds + title | folderId, noSave? }"
  *     description: >
  *       Un fichier fait un partage simple ; plusieurs fichiers (500 au plus) ou un album font un lot, une
- *       seule carte. Rend `{ shareId, kind, name, family, plainBytes, count, families, meta, cover }` ;
+ *       seule carte. `noSave: true` : sans enregistrement (migration 128), choisi ici et jamais modifié.
+ *       Rend `{ shareId, kind, name, family, plainBytes, count, families, meta, cover, noSave }` ;
  *       `cover` : mes fichiers des quatre premiers éléments. Le message de type 11 ne porte ensuite que
  *       `{ v: 1, share: shareId }` et les mini-images ; le serveur en réécrit le contenu
  *       (utils/safeboxShareMessage.js).
@@ -311,6 +312,9 @@ router.get('/usage', auth, verrou, lecture, c.usage);
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       403:
+ *         description: SAFEBOX_SHARE_NO_SAVE — l'expéditeur a envoyé ce partage sans enregistrement
  * /api/safebox/shares/{id}/recipients:
  *   get:
  *     summary: "Le suivi, pour l'expéditeur : chaque membre (gardé, téléchargé, pas encore)"

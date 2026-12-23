@@ -261,6 +261,7 @@ L'application les traduira au lot 2 ; d'ici là, le repli lié au statut s'appli
 | `SAFEBOX_SHARE_TOO_MANY` | 400 | Plus de 500 fichiers dans un même partage (`max` joint) : envoyer en plusieurs fois |
 | `SAFEBOX_SHARE_ITEM_REQUIRED` | 400 | Téléchargement d'un lot (album, sélection) sans l'élément `?item=` — réponse des anciennes applications : « Mettez à jour Alanya » |
 | `SAFEBOX_SHARE_REVOKED` | 410 | L'expéditeur a mis le fichier partagé à la corbeille, l'a supprimé ou a retiré le partage : la carte affiche « Fichier retiré par l'expéditeur » |
+| `SAFEBOX_SHARE_NO_SAVE` | 403 | « Garder dans mon coffre » d'un partage envoyé sans enregistrement (case cochée par l'expéditeur, migration 128). L'application n'affiche pas le bouton ; seule une ancienne application peut recevoir ce refus |
 | `SAFEBOX_NOTE_TOO_LONG` | 400 | Commentaire d'une photo trop long : `maxChars` (200) pour le texte, `maxDurationMs` (5 minutes) pour l'audio |
 | `SAFEBOX_NOTE_UNAVAILABLE` | 400 | Les commentaires sont réservés aux photos (famille « albums ») |
 | `SAFEBOX_INVALID_NOTE` | 400 | Texte de commentaire qui n'est pas une chaîne |
