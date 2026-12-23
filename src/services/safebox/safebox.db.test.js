@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 126_safebox_partage_sans_enregistrement; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -593,7 +593,7 @@ test('enregistrer dans mon coffre : mêmes blocs, compté chez moi, survit au re
   await refuse(svc.saveShare(X, partage.shareId), 'SAFEBOX_NOT_FOUND');
 });
 
-test('sans enregistrement (migration 126) : rien ne se garde, tout se regarde', async () => {
+test('sans enregistrement (migration 128) : rien ne se garde, tout se regarde', async () => {
   const racinesE = Object.fromEntries((await svc.overview(E)).roots.map((r) => [r.root, r.id]));
   const a = await deposerFichier(E, racinesE.documents, 'Protege-1.pdf');
   const b = await deposerFichier(E, racinesE.documents, 'Protege-2.pdf');

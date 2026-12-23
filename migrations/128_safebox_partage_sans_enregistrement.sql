@@ -13,7 +13,8 @@
 --     (SAFEBOX_SHARE_NO_SAVE), quel que soit le type du fichier ;
 --   - les partages déjà envoyés ne changent pas (0 par défaut).
 --
--- Après la 125. Réexécutable. À appliquer AVANT de déployer le code (qui lit
+-- Après la 127 (numérotée 126 au départ, renommée le 23/12/2026 : main avait
+-- déjà ses 126 et 127). Réexécutable. À appliquer AVANT de déployer le code (qui lit
 -- et écrit la colonne). Retour arrière : ALTER TABLE safebox_share DROP
 -- COLUMN no_save.
 

@@ -2032,7 +2032,7 @@ function createSafeboxService({
     // modération ; mis à la corbeille, le fichier rend seulement `available` faux.
     removedByModeration: Boolean(s.revoked_at) && s.revoked_by !== 'sender',
     revokedBySender: Boolean(s.revoked_at) && s.revoked_by === 'sender',
-    // Sans enregistrement (migration 126) : pas de « Garder dans mon coffre »,
+    // Sans enregistrement (migration 128) : pas de « Garder dans mon coffre »,
     // pas de « Télécharger » des photos et vidéos chez le destinataire.
     noSave: Boolean(Number(s.no_save || 0)),
     ...extra,
