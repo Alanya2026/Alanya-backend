@@ -195,7 +195,7 @@ function showDesktopPage(req, res) {
 function showVersion(req, res) {
   const v = lireVersion();
   res.set('Cache-Control', 'no-cache');
-  if (!v) return res.status(404).json({ error: 'Aucune version publiée' });
+  if (!v) return res.status(404).json({ error: 'Aucune version publiée', code: 'DESKTOP_VERSION_NOT_FOUND' });
   return res.json(v);
 }
 
