@@ -3,11 +3,15 @@
 
 const express = require('express');
 const router = express.Router();
-const { showDesktopPage, showVersion, sendFile, sendApk } = require('../controllers/desktopDownloadController');
+const { showDesktopPage, showVersion, sendFile } = require('../controllers/desktopDownloadController');
+const { showAndroidPage, sendApkFile, sendIcon } = require('../controllers/androidDownloadController');
 
 router.get('/coffre', showDesktopPage);
 router.get('/coffre/version.json', showVersion);
 router.get('/coffre/files/:nom', sendFile);
-router.get('/android', sendApk);
+// Application Android : une page, puis les fichiers qu'elle propose.
+router.get('/android', showAndroidPage);
+router.get('/android/icone.png', sendIcon);
+router.get('/android/fichiers/:nom', sendApkFile);
 
 module.exports = router;
