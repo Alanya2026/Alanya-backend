@@ -12,9 +12,18 @@ assert.strictEqual(motifNonActivable({ role: 2, membres, appareils: ok }), null)
 // Chiffrement automatique : un simple membre active aussi.
 assert.strictEqual(motifNonActivable({ role: 0, membres, appareils: ok }), null);
 assert.strictEqual(motifNonActivable({ role: 1, membres: membres.slice(0, 1), appareils: ok }), 'PAS_ASSEZ_DE_MEMBRES');
-assert.strictEqual(motifNonActivable({ role: 1, membres, appareils: [app(10, 1)] }), 'AUCUN_APPAREIL');
-assert.strictEqual(motifNonActivable({ role: 1, membres, appareils: [app(10, 1), app(20, 2, null)] }), 'APPAREIL_SANS_CLES');
-assert.strictEqual(motifNonActivable({ role: 1, membres, appareils: [app(10, 1), app(20, 2, 2)] }), 'CAPACITE_INSUFFISANTE');
+// Membres en retard : ils n'empêchent plus l'activation par un membre prêt.
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1)], activateur: 1 }), null);
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1), app(20, 2, null)], activateur: 1 }), null);
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1), app(20, 2, 2)], activateur: 1 }), null);
+// Celui qui active, lui, doit être prêt : c'est lui qui tire la clé.
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1)], activateur: 2 }), 'AUCUN_APPAREIL');
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1), app(20, 2, null)], activateur: 2 }), 'APPAREIL_SANS_CLES');
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1), app(20, 2, 2)], activateur: 2 }), 'CAPACITE_INSUFFISANTE');
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1), app(11, 1, 2), app(20, 2)], activateur: 1 }), 'CAPACITE_INSUFFISANTE');
+// Sans activateur : au moins un membre prêt.
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1, 2)] }), 'CAPACITE_INSUFFISANTE');
+assert.strictEqual(motifNonActivable({ membres, appareils: [app(10, 1, 2), app(20, 2)] }), null);
 assert.strictEqual(motifNonActivable({
   role: 1, membres: [membres[0], { alanyaID: 2, accountType: 1 }], appareils: ok,
 }), 'COMPTE_NON_PERSONNEL');

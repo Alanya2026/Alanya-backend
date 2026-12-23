@@ -18,6 +18,12 @@
 
 /** Le texte en clair est refusé dans un fil chiffré. */
 const CONVERSATION_CHIFFREE = 'CONVERSATION_CHIFFREE';
+/**
+ * Texte du refus en clair. Les applications d'avant le chiffrement ne
+ * connaissent pas le code : c'est cette phrase qu'un client générique
+ * pourrait montrer, d'où la consigne de mise à jour.
+ */
+const MESSAGE_CHIFFREE = 'Cette conversation est chiffrée : mettez à jour Alanya pour y écrire';
 /** Un corps chiffré dans un fil qui ne l'est pas. */
 const CONVERSATION_NON_CHIFFREE = 'E2EE_CONVERSATION_NON_CHIFFREE';
 /** Un message chiffré ne se recopie pas : le serveur n'a pas son contenu. */
@@ -39,20 +45,28 @@ const nonVide = (v) => typeof v === 'string' ? v.trim() !== '' : v != null && v 
  *
  * - fil chiffré, envoi en clair portant un texte (message, légende, fiche de
  *   contact ou de position) ou une citation en clair : refusé ;
- * - fil chiffré, média SANS texte : accepté — le fichier n'est pas encore
- *   chiffré (étape 4 du plan), et refuser couperait l'envoi de photos dans
- *   les fils chiffrés. L'application le dit au moment de choisir le fichier ;
+ * - fil chiffré À DEUX, média SANS texte : accepté — un appareil d'une
+ *   version qui ne lit pas les fichiers chiffrés y envoie encore le fichier
+ *   en clair, et refuser couperait l'envoi de photos ;
+ * - GROUPE chiffré, tout envoi en clair, média compris : refusé. Un groupe
+ *   chiffré peut compter des membres en retard (application trop ancienne,
+ *   voir `services/e2eeGroupe`, `motifNonActivable`) : ce sont eux qui
+ *   envoient en clair, et leur message entrerait lisible par le serveur dans
+ *   un fil annoncé chiffré. Les applications à jour chiffrent tout, fichier
+ *   compris. Le refus porte le même code : une application à jour qui
+ *   ignorait que le groupe est chiffré rejoue par le chemin chiffré ;
  * - fil en clair, corps chiffré : refusé — il afficherait un cadenas sur un
  *   fil que certains appareils ne savent pas lire (docs/e2ee, chapitre 20).
  *
  * @returns {string|null} code de refus, ou null
  */
-function refusEnvoi({ filChiffre, chiffre, type = 0, content, replyToContent }) {
+function refusEnvoi({ filChiffre, chiffre, type = 0, content, replyToContent, groupe = false }) {
   if (chiffre) {
     return filChiffre ? null : CONVERSATION_NON_CHIFFREE;
   }
   if (!filChiffre) return null;
   if (TYPES_CONTENU_SERVEUR.has(Number(type))) return null;
+  if (groupe) return CONVERSATION_CHIFFREE;
   if (nonVide(content) || nonVide(replyToContent)) return CONVERSATION_CHIFFREE;
   return null;
 }
@@ -111,10 +125,29 @@ async function filChiffre(conversationID, conn = null) {
   }
 }
 
+/**
+ * Comme [filChiffre], avec la nature du fil : `{ chiffre, groupe }`. Une
+ * seule lecture par clé primaire pour les deux chemins d'envoi.
+ */
+async function etatFil(conversationID, conn = null) {
+  const executeur = conn || require('../config/db');
+  try {
+    const [rows] = await executeur.execute(
+      'SELECT e2ee_since, isGroup FROM conversation WHERE conversID = ?',
+      [conversationID],
+    );
+    if (rows.length === 0) return { chiffre: false, groupe: false };
+    return { chiffre: rows[0].e2ee_since != null, groupe: Number(rows[0].isGroup) === 1 };
+  } catch (e) {
+    if (e.code === 'ER_BAD_FIELD_ERROR') return { chiffre: false, groupe: false };
+    throw e;
+  }
+}
+
 /** Erreur prête à rendre : `status` et `code`, comme le reste des refus. */
 function erreurRefus(code) {
   const messages = {
-    [CONVERSATION_CHIFFREE]: 'Cette conversation est chiffrée : le texte en clair est refusé',
+    [CONVERSATION_CHIFFREE]: MESSAGE_CHIFFREE,
     [CONVERSATION_NON_CHIFFREE]: 'Cette conversation n\'est pas chiffrée',
     [SOURCE_CHIFFREE]: 'Un message chiffré ne se transfère que depuis l\'appareil',
   };
@@ -132,6 +165,8 @@ module.exports = {
   refusEnvoi,
   refusModification,
   refusTransfert,
+  MESSAGE_CHIFFREE,
   filChiffre,
+  etatFil,
   erreurRefus,
 };

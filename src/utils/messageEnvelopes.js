@@ -20,6 +20,7 @@
  * l'INSERT plutôt que réparé après.
  */
 
+const { remplacement, capaciteAppareil, CAPACITE_GROUPES } = require('./groupeRetardataires');
 const NONCE_OCTETS = 12;
 
 // Types d'enveloppe : ceux de libsignal_protocol_dart (`CiphertextMessage`),
@@ -422,22 +423,38 @@ async function marqueRemises(conn, msgIDs, appareilId) {
  * (docs/e2ee, chapitres 1 et 11).
  */
 async function attacheChiffre(conn, lignes, appareilId) {
-  if (!Array.isArray(lignes) || lignes.length === 0 || !appareilId) return lignes;
+  if (!Array.isArray(lignes) || lignes.length === 0) return lignes;
 
   const ids = lignes
     .filter((l) => Number(l.enc_version) === 1)
     .map((l) => Number(l.msgID));
   if (ids.length === 0) return lignes;
 
+  // Appareil en retard (application trop ancienne, `utils/groupeRetardataires`) :
+  // sans clés, il ne lira aucun message chiffré ; sous la capacité des
+  // groupes, aucun message de groupe. Il reçoit le texte de remplacement — en
+  // place, puisque les appelants renvoient ce même tableau.
+  const capacite = await capaciteAppareil(appareilId, conn);
+  if (capacite == null) {
+    lignes.forEach((l, i) => {
+      if (Number(l.enc_version) === 1) lignes[i] = remplacement(l);
+    });
+    return lignes;
+  }
+
   const paquets = await chargeChiffrePourAppareil(conn, ids, appareilId);
   if (paquets.size === 0) return lignes;
 
-  for (const ligne of lignes) {
+  lignes.forEach((ligne, i) => {
     const paquet = paquets.get(Number(ligne.msgID));
-    if (!paquet) continue;
+    if (!paquet) return;
+    if (paquet.body.cleVersion != null && capacite < CAPACITE_GROUPES) {
+      lignes[i] = remplacement(ligne);
+      return;
+    }
     ligne.body = paquet.body;
     if (paquet.envelope) ligne.envelope = paquet.envelope;
-  }
+  });
 
   return lignes;
 }

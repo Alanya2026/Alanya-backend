@@ -40,7 +40,8 @@ const { peutActiver } = require('./e2eeSettingsService');
 const { requeteAppareilsMessagerie } = require('../utils/appareilsMessagerie');
 
 /** Un appareil lit les groupes chiffrés à partir de cette capacité. */
-const CAPACITE_GROUPES = 3;
+// Une seule valeur pour l'activation et pour le tri des appareils en retard.
+const { CAPACITE_GROUPES } = require('../utils/groupeRetardataires');
 
 /** Motifs de création d'une version. */
 const MOTIFS = new Set(['ACTIVATION', 'EXCLUSION', 'MANUEL']);
@@ -123,21 +124,43 @@ async function appareilsDesMembres(conversationID, conn = pool) {
 }
 
 /**
- * La règle d'activation, sans base. Rend le premier motif de refus ou null.
- * Tout membre peut activer (chiffrement automatique) : `role` n'y joue plus.
+ * Motif pour lequel ce compte ne sait pas encore lire un groupe chiffré, ou
+ * null s'il est prêt : au moins un appareil de messagerie, et tous avec des
+ * clés publiées à la capacité des groupes.
  */
-function motifNonActivable({ membres: liste, appareils }) {
+function motifCompteNonPret(alanyaID, appareils) {
+  const siens = appareils.filter((a) => a.alanyaID === Number(alanyaID));
+  if (siens.length === 0) return 'AUCUN_APPAREIL';
+  if (siens.some((a) => a.capacite == null || !a.identityKey)) return 'APPAREIL_SANS_CLES';
+  if (siens.some((a) => a.capacite < CAPACITE_GROUPES)) return 'CAPACITE_INSUFFISANTE';
+  return null;
+}
+
+/**
+ * La règle d'activation, sans base. Rend le premier motif de refus ou null.
+ *
+ * Tout membre peut activer (chiffrement automatique) : `role` n'y joue plus.
+ * Les membres EN RETARD (application trop ancienne) n'empêchent plus rien :
+ * ils reçoivent un texte de remplacement à la place des messages chiffrés,
+ * ne peuvent plus écrire en clair dans le groupe, et reçoivent la clé à leur
+ * mise à jour (voir `utils/groupeRetardataires`). Seul compte celui qui active
+ * — [activateur] — : c'est son appareil qui tire la première clé et la sert
+ * aux autres, il doit donc être prêt. Sans [activateur], il faut au moins un
+ * membre prêt.
+ *
+ * Les comptes non personnels (entreprise, officiel) restent un refus : ils
+ * écrivent depuis des outils qui ne chiffrent pas.
+ */
+function motifNonActivable({ membres: liste, appareils, activateur = null }) {
   if (!liste || liste.length < 2) return 'PAS_ASSEZ_DE_MEMBRES';
   for (const m of liste) {
     if (!TYPES_AUTORISES.has(Number(m.accountType ?? ACCOUNT_TYPE.PERSONNEL))) {
       return 'COMPTE_NON_PERSONNEL';
     }
-    const siens = appareils.filter((a) => a.alanyaID === Number(m.alanyaID));
-    if (siens.length === 0) return 'AUCUN_APPAREIL';
-    if (siens.some((a) => a.capacite == null || !a.identityKey)) return 'APPAREIL_SANS_CLES';
-    if (siens.some((a) => a.capacite < CAPACITE_GROUPES)) return 'CAPACITE_INSUFFISANTE';
   }
-  return null;
+  if (activateur != null) return motifCompteNonPret(activateur, appareils);
+  const motifs = liste.map((m) => motifCompteNonPret(m.alanyaID, appareils));
+  return motifs.includes(null) ? null : motifs[0];
 }
 
 /**
@@ -167,13 +190,58 @@ async function etat(conversationID, alanyaID) {
     peutDistribuer: g.e2eeSince ? await peutDistribuer(conversationID, alanyaID, g.role) : false,
     membres: liste.map((m) => ({ alanyaID: Number(m.alanyaID), role: Number(m.role) || 0 })),
     appareils,
-    activable: g.e2eeSince ? null : motifNonActivable({ membres: liste, appareils }),
+    activable: g.e2eeSince ? null : motifNonActivable({ membres: liste, appareils, activateur: alanyaID }),
   };
 }
 
 function prevenir(io, comptes, evenement, charge) {
   if (!io || comptes.length === 0) return;
   io.to(comptes.map((c) => `user_${c}`)).emit(evenement, charge);
+}
+
+/**
+ * Un appareil vient de publier des clés qui lisent les groupes — souvent un
+ * membre en retard qui a enfin mis à jour (`utils/groupeRetardataires`).
+ * Pour chaque groupe chiffré de son compte où il n'a pas la boîte de la
+ * version courante, prévient ceux qui peuvent la lui déposer : les
+ * administrateurs, les créateurs d'une version, et ses propres comptes (un
+ * autre de ses appareils sert les siens). Leur application dépose aussitôt
+ * (`e2ee:boite-attendue` → `distribuerTrousseau`), sans attendre qu'ils
+ * rouvrent le groupe. Rend le nombre de groupes signalés ; jamais d'erreur
+ * levée (au pire, la boîte viendra à la prochaine ouverture du groupe).
+ */
+async function demanderBoites(io, alanyaID, appareilId, conn = pool) {
+  if (!io || !alanyaID || !appareilId) return 0;
+  try {
+    const [groupes] = await conn.query(
+      `SELECT c.conversID
+         FROM conv_participants p
+         JOIN conversation c ON c.conversID = p.conversID
+         LEFT JOIN e2ee_boites b ON b.conversID = c.conversID AND b.appareil_id = ?
+        WHERE p.alanyaID = ? AND c.isGroup = 1 AND c.e2ee_since IS NOT NULL
+          AND (b.version_max IS NULL OR b.version_max < c.cle_version)`,
+      [appareilId, alanyaID],
+    );
+    for (const { conversID } of groupes) {
+      const [distributeurs] = await conn.query(
+        `SELECT alanyaID FROM conv_participants WHERE conversID = ? AND role >= 1
+         UNION
+         SELECT v.cree_par FROM e2ee_cle_versions v
+           JOIN conv_participants p ON p.conversID = v.conversID AND p.alanyaID = v.cree_par
+          WHERE v.conversID = ?`,
+        [conversID, conversID],
+      );
+      const comptes = [...new Set([Number(alanyaID), ...distributeurs.map((d) => Number(d.alanyaID))])];
+      prevenir(io, comptes, 'e2ee:boite-attendue', {
+        conversationID: Number(conversID),
+        appareilId: Number(appareilId),
+      });
+    }
+    return groupes.length;
+  } catch (e) {
+    console.warn('[E2EE] demande de boîtes :', e.message);
+    return 0;
+  }
 }
 
 /**
@@ -186,7 +254,7 @@ async function activer(conversationID, alanyaID, appareilId, { io = null } = {})
 
   const liste = await membres(conversationID);
   const appareils = await appareilsDesMembres(conversationID);
-  const motif = motifNonActivable({ membres: liste, appareils });
+  const motif = motifNonActivable({ membres: liste, appareils, activateur: alanyaID });
   if (motif) {
     throw new GroupeRefus(409, 'E2EE_NON_ACTIVABLE', 'Le groupe ne peut pas être chiffré', { motif });
   }
@@ -487,6 +555,7 @@ async function comptesPasPretsPourGroupe(conversationID, alanyaIDs, conn = pool)
 
 module.exports = {
   CAPACITE_GROUPES,
+  demanderBoites,
   MESSAGE_MISE_A_JOUR,
   comptesPasPretsPourGroupe,
   GroupeRefus,

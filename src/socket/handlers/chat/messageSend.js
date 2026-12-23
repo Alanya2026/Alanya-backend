@@ -23,8 +23,9 @@ const {
   emetEnveloppes,
 } = require('./envelopeRouting');
 const { peutPublier } = require('../../../services/e2eeSettingsService');
-const { refusEnvoi, filChiffre } = require('../../../utils/e2eePolicy');
+const { refusEnvoi, etatFil, MESSAGE_CHIFFREE } = require('../../../utils/e2eePolicy');
 const { refusChiffreGroupe } = require('../../../services/e2eeGroupe');
+const { appareilsPrets, emettreGroupeChiffre } = require('../../../utils/groupeRetardataires');
 const { getSenderIdentity } = require('../../../utils/senderIdentityCache');
 const { buildSentPayload } = require('../../../utils/sentMessagePayload');
 const { MEDIA_THUMB_SELECT } = require('../../../utils/messageThumbSql');
@@ -388,8 +389,10 @@ const messageSend = (io, socket) => {
       // chemin HTTP (`utils/e2eePolicy`). Le refus porte son code : le client
       // sait rejouer par le chemin chiffré, au lieu de laisser sa bulle
       // tourner (docs/e2ee, chapitre 3).
+      const fil = await etatFil(conversationID);
       const refusE2ee = refusEnvoi({
-        filChiffre: await filChiffre(conversationID),
+        filChiffre: fil.chiffre,
+        groupe: fil.groupe,
         chiffre,
         type,
         content,
@@ -400,7 +403,7 @@ const messageSend = (io, socket) => {
           clientId,
           code: refusE2ee,
           message: refusE2ee === 'CONVERSATION_CHIFFREE'
-            ? 'Cette conversation est chiffrée : le texte en clair est refusé'
+            ? MESSAGE_CHIFFREE
             : 'Cette conversation n\'est pas chiffrée',
         });
         return;
@@ -625,11 +628,16 @@ const messageSend = (io, socket) => {
             senderAppareilId: chiffre.emetteurAppareilId,
             cleVersion: chiffre.groupe.version,
           };
-          socket.to(`user_${senderID}`).emit('message:sent', { ...payload, body });
-          if (participants.length > 0) {
-            io.to(participants.map((p) => `user_${p.alanyaID}`))
-              .emit('message:received', { ...payload, body });
-          }
+          // Membres en retard (application trop ancienne) : un texte de
+          // remplacement à la place du corps (`utils/groupeRetardataires`).
+          const destinataires = participants.map((p) => Number(p.alanyaID));
+          const prets = await appareilsPrets([senderID, ...destinataires]);
+          emettreGroupeChiffre(socket, {
+            comptes: [senderID], prets, evenement: 'message:sent', charge: { ...payload, body },
+          });
+          emettreGroupeChiffre(io, {
+            comptes: destinataires, prets, evenement: 'message:received', charge: { ...payload, body },
+          });
           logMsgPath(clientId, 'recipient_emit', t0);
         }
       } else if (chiffre) {
