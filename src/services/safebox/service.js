@@ -49,10 +49,13 @@ async function abonnementParDefaut(alanyaID) {
   const { entitlementsOrNull } = require('../billing/entitlements');
   const e = await entitlementsOrNull(alanyaID);
   if (!e) return null;
+  // Une période payée pas encore commencée (code pris pendant la période de
+  // grâce) compte aussi : son espace est déjà donné (plusSpace.js).
+  const p = e.period ?? e.upcoming ?? null;
   return {
-    plan: e.period?.plan ?? null,
-    endsAt: e.period?.endsAt ?? null,
-    autoRenew: Boolean(e.period?.autoRenew),
+    plan: p?.plan ?? null,
+    endsAt: p?.endsAt ?? null,
+    autoRenew: Boolean(p?.autoRenew),
     exempt: Boolean(e.exempt),
   };
 }
