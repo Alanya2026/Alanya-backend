@@ -23,9 +23,11 @@
 --     super-admin leur donne (safebox_account.quota_override_bytes),
 --     au-dessus des abonnements ; fichiers jusqu'à 10 Go.
 --
--- Après la 130. Réexécutable. À appliquer AVANT de déployer le code du
--- lot 5 (qui lit les colonnes). Entre les deux, l'ancien code applique déjà
--- 1 Go : qui dépasse ne peut plus ajouter, rien n'est supprimé.
+-- Après la 130. Réexécutable. À appliquer APRÈS avoir déployé le code du
+-- lot 5 : il fonctionne sans elle (colonnes absentes tolérées). Dans l'autre
+-- ordre, l'ancien code donnerait 1 Go à tous pendant la période de grâce,
+-- comptes admins et abonnés compris (ils ne pourraient plus rien ajouter
+-- jusqu'au déploiement).
 --
 -- Retour arrière : base_quota_bytes = 10 Go et max_file_bytes = 1 Go dans
 -- safebox_settings ; plus_annuel à son ancien nom et prix (« Annuel »,
