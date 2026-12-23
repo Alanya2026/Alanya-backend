@@ -81,10 +81,10 @@ const taille = (octets, langue) => {
 
 const TEXTES = {
   fr: {
-    titre: 'Alanya Coffre-fort pour Windows et Linux',
+    titre: 'AlanyaBox Coffre-fort pour Windows et Linux',
     description:
       "Le coffre-fort Alanya sur l'ordinateur : parcourir, ajouter, télécharger et ranger ses fichiers, et sauvegarder des dossiers du PC.",
-    h1: 'Alanya Coffre-fort sur ordinateur',
+    h1: 'AlanyaBox Coffre-fort sur ordinateur',
     chapo: "Votre coffre-fort Alanya sur Windows et Linux : parcourir et regarder vos fichiers, en ajouter par glisser-déposer, les télécharger, les ranger, et sauvegarder des dossiers du PC.",
     bientot: "Bientôt disponible. Revenez dans quelques jours.",
     version: (v, d) => `Version ${v}${d ? ` · ${d}` : ''}`,
@@ -97,7 +97,7 @@ const TEXTES = {
     winEtapes: [
       'Ouvrez le fichier téléchargé.',
       "Windows affiche « Windows a protégé votre ordinateur » : l'installateur n'est pas signé (un certificat de signature est payant). Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».",
-      "Suivez l'installateur. « Alanya Coffre-fort » apparaît dans le menu Démarrer.",
+      "Suivez l'installateur. « AlanyaBox Coffre-fort » apparaît dans le menu Démarrer.",
     ],
     linTitre: 'Sous Linux (64 bits)',
     linEtapes: [
@@ -114,11 +114,11 @@ const TEXTES = {
     empreintes: 'Empreintes SHA-256',
   },
   en: {
-    titre: 'Alanya SafeBox for Windows and Linux',
+    titre: 'AlanyaBox SafeBox for Windows and Linux',
     description:
-      'Your Alanya SafeBox on the computer: browse, add, download and organise your files, and back up PC folders.',
-    h1: 'Alanya SafeBox on your computer',
-    chapo: 'Your Alanya SafeBox on Windows and Linux: browse and view your files, add them by drag and drop, download them, organise them, and back up PC folders.',
+      'Your AlanyaBox SafeBox on the computer: browse, add, download and organise your files, and back up PC folders.',
+    h1: 'AlanyaBox SafeBox on your computer',
+    chapo: 'Your AlanyaBox SafeBox on Windows and Linux: browse and view your files, add them by drag and drop, download them, organise them, and back up PC folders.',
     bientot: 'Coming soon. Check back in a few days.',
     version: (v, d) => `Version ${v}${d ? ` · ${d}` : ''}`,
     windows: 'Download for Windows',
@@ -130,7 +130,7 @@ const TEXTES = {
     winEtapes: [
       'Open the downloaded file.',
       'Windows shows “Windows protected your PC”: the installer isn\'t signed (a signing certificate costs money). Click “More info”, then “Run anyway”.',
-      'Follow the installer. “Alanya Coffre-fort” appears in the Start menu.',
+      'Follow the installer. “AlanyaBox Coffre-fort” appears in the Start menu.',
     ],
     linTitre: 'On Linux (64-bit)',
     linEtapes: [
