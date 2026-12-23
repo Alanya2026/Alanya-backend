@@ -1016,6 +1016,65 @@ test('Alanya Plus : espace et taille de fichier du plan', async () => {
   await plus.cancelUpload(E, r.fileId);
 });
 
+test('« Mon abonnement » : mon offre, l\'offre gratuite et les offres en vente (migration 129)', async () => {
+  const avecAbonnement = (space, abonnement) => createSafeboxService({
+    db: pool, getStorage: () => stockage, env, getSettings: async () => reglages, trashDays: async () => 30,
+    spaceFor: async () => space,
+    subscriptionOf: async () => abonnement,
+  });
+  const gratuit = { quotaBytes: 50 * Mio, maxFileBytes: reglages.maxFileBytes, plus: false };
+  // Sans la table `plan` (abonnement pas installé) : aucune offre, l'offre gratuite.
+  let r = await avecAbonnement(gratuit, null).plans(E);
+  assert.deepStrictEqual(r.plans, []);
+  assert.strictEqual(r.current.free, true);
+  assert.strictEqual(r.current.plan, null);
+  assert.strictEqual(r.current.endsAt, null);
+  assert.strictEqual(r.current.quotaBytes, 50 * Mio);
+  assert.strictEqual(r.free.quotaBytes, 50 * Mio);
+  assert.strictEqual(r.current.monthlyBytes, 3 * 50 * Mio, 'trois fois l\'espace par défaut (migration 123)');
+
+  // La table d'avant la migration 129 : la taille de Plus pour toutes les offres.
+  await pool.query(`CREATE TABLE plan (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(40), name_i18n JSON,
+    safebox_bytes BIGINT NULL, price_amount INT, currency CHAR(3), duration_months TINYINT,
+    is_active TINYINT, is_featured TINYINT, sort_order SMALLINT)`);
+  try {
+    await pool.query(`INSERT INTO plan (code, name_i18n, safebox_bytes, price_amount, currency, duration_months, is_active, is_featured, sort_order)
+      VALUES ('plus', '{"fr":"Plus"}', 200 * 1048576, 6000, 'XAF', 12, 1, 0, 2),
+             ('confort', '{"fr":"Confort"}', 400 * 1048576, 10000, 'XAF', 12, 1, 1, 3),
+             ('ancien', '{"fr":"Ancien"}', 10, 1, 'XAF', 12, 0, 0, 1)`);
+    r = await avecAbonnement(gratuit, null).plans(E);
+    assert.deepStrictEqual(r.plans.map((p) => p.code), ['plus', 'confort'], 'actives seulement, dans l\'ordre');
+    assert.strictEqual(r.plans[0].maxFileBytes, Math.max(reglages.maxFileBytes, reglages.maxFileBytesPlus));
+    assert.deepStrictEqual(r.plans[1].name, { fr: 'Confort' });
+    assert.strictEqual(r.plans[1].recommended, true);
+    assert.strictEqual(r.plans[1].price, 10000);
+
+    // Après la migration 129 : la taille propre à chaque offre.
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../../../migrations/129_plan_taille_fichier_coffre.sql'), 'utf8');
+    for (const q of sql.replace(/^--.*$/gm, '').split(';').map((x) => x.trim()).filter(Boolean)) await pool.query(q);
+    await pool.query("UPDATE plan SET safebox_max_file_bytes = 5 * 1073741824 WHERE code = 'confort'");
+    // Abonné à Plus : son offre, sa fin, son renouvellement.
+    const plus = { quotaBytes: 200 * Mio, maxFileBytes: 2 * 1024 * Mio, plus: true };
+    r = await avecAbonnement(plus, { plan: 'plus', endsAt: '2027-03-14T00:00:00.000Z', autoRenew: false, exempt: false }).plans(E);
+    assert.strictEqual(r.plans.find((p) => p.code === 'confort').maxFileBytes, 5 * 1073741824);
+    assert.strictEqual(r.current.plan, 'plus');
+    assert.deepStrictEqual(r.current.name, { fr: 'Plus' });
+    assert.strictEqual(r.current.free, false);
+    assert.strictEqual(r.current.endsAt, '2027-03-14T00:00:00.000Z');
+    assert.strictEqual(r.current.quotaBytes, 200 * Mio);
+    // Une période hors phase payante ne donne rien : l'offre affichée est celle qu'on a.
+    r = await avecAbonnement(gratuit, { plan: 'plus', endsAt: '2027-03-14T00:00:00.000Z', autoRenew: true, exempt: false }).plans(E);
+    assert.strictEqual(r.current.free, true);
+    assert.strictEqual(r.current.endsAt, null);
+    // L'équipe, sans période : ni offre ni fin.
+    r = await avecAbonnement(plus, { plan: null, endsAt: null, autoRenew: false, exempt: true }).plans(E);
+    assert.strictEqual(r.current.team, true);
+    assert.strictEqual(r.current.plan, null);
+  } finally {
+    await pool.query('DROP TABLE IF EXISTS plan');
+  }
+});
+
 test('fin d\'Alanya Plus : envois et corbeille d\'abord, puis les plus récents', async () => {
   const reduit = createSafeboxService({
     db: pool, getStorage: () => stockage, env, getSettings: async () => reglages, trashDays: async () => 30,

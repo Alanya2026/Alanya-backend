@@ -29,6 +29,7 @@ const { decryptPreview, imageMime } = require('./cipher');
 const { createPlusSpace } = require('./plusSpace');
 const {
   chargeEgress, newEgressEffects, applyEgressEffects, egressSummary, usageReport, shareDownloadsLimit, doualaDay,
+  monthlyEgressLimit,
 } = require('./egress');
 
 const introuvable = () => new SafeboxError('SAFEBOX_NOT_FOUND', 404, 'Introuvable');
@@ -39,6 +40,23 @@ const taille = (b) => Number(b.stored_bytes) + Number(b.preview_bytes);
  * notification au texte composé par le serveur, comme celles de
  * l'abonnement ; un appui ouvre le coffre. Chargé à la demande.
  */
+/**
+ * La période d'abonnement en cours (offre, fin de la chaîne de périodes,
+ * renouvellement automatique) et l'exemption de l'équipe, lues dans les droits
+ * de l'abonnement. Chargé à la demande ; null si l'abonnement est absent.
+ */
+async function abonnementParDefaut(alanyaID) {
+  const { entitlementsOrNull } = require('../billing/entitlements');
+  const e = await entitlementsOrNull(alanyaID);
+  if (!e) return null;
+  return {
+    plan: e.period?.plan ?? null,
+    endsAt: e.period?.endsAt ?? null,
+    autoRenew: Boolean(e.period?.autoRenew),
+    exempt: Boolean(e.exempt),
+  };
+}
+
 async function notifierParDefaut(alanyaID, { type, title, body }) {
   const { sendToUser } = require('../notificationService');
   const { buildBillingPayload } = require('../../notifications/notificationContract');
@@ -53,6 +71,7 @@ function createSafeboxService({
   trashDays = async () => (await require('../purgeRegistry').resolveOptions('safebox')).trashDays,
   spaceFor = null,
   notify = process.env.NODE_ENV === 'test' ? null : notifierParDefaut,
+  subscriptionOf = abonnementParDefaut,
 } = {}) {
   const espace = spaceFor || createPlusSpace({ db }).spaceFor;
 
@@ -2735,7 +2754,83 @@ function createSafeboxService({
     return { revoked, files: Number(c.n), vaults: Number(c.comptes), megaDeleted: ramassage.supprimes === blobIds.length };
   }
 
+  /**
+   * Les offres en vente, dans l'ordre d'affichage. Sans la table `plan`
+   * (abonnement pas installé) : aucune. Sans la colonne de la migration 129 :
+   * la taille maximale d'un fichier de Plus pour toutes.
+   */
+  async function offresEnVente(settings) {
+    let rows;
+    try {
+      [rows] = await db.query(
+        `SELECT code, name_i18n, safebox_bytes, safebox_max_file_bytes, price_amount, currency,
+                duration_months, is_featured
+           FROM plan WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`,
+      );
+    } catch (e) {
+      if (e.code === 'ER_NO_SUCH_TABLE') return [];
+      if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+      [rows] = await db.query(
+        `SELECT code, name_i18n, safebox_bytes, NULL AS safebox_max_file_bytes, price_amount, currency,
+                duration_months, is_featured
+           FROM plan WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`,
+      );
+    }
+    const nom = (v) => {
+      if (v == null || typeof v === 'object') return v ?? null;
+      try { return JSON.parse(v); } catch { return null; }
+    };
+    return rows.map((p) => ({
+      code: p.code,
+      name: nom(p.name_i18n),
+      safeboxBytes: p.safebox_bytes == null ? null : Number(p.safebox_bytes),
+      maxFileBytes: p.safebox_max_file_bytes == null
+        ? Math.max(settings.maxFileBytes, settings.maxFileBytesPlus)
+        : Number(p.safebox_max_file_bytes),
+      price: Number(p.price_amount),
+      currency: p.currency,
+      durationMonths: Number(p.duration_months),
+      recommended: Number(p.is_featured) === 1,
+    }));
+  }
+
+  /**
+   * `GET /api/safebox/plans` — « Mon abonnement » (22/12/2026) : l'offre de
+   * l'inscrit (ce que son coffre a vraiment : espace, taille d'un fichier,
+   * téléchargements du mois ; la fin de sa période), l'offre gratuite, et les
+   * offres en vente, que l'application montre sans bouton. Le rappel 7 jours
+   * avant la fin est calculé par l'application depuis `endsAt` ; la
+   * notification vient de l'abonnement (`plan.reminder_days`).
+   */
+  async function plans(alanyaID) {
+    const settings = await getSettings();
+    const [sp, abonnement, offres] = await Promise.all([
+      espace(alanyaID, settings),
+      subscriptionOf(alanyaID).catch(() => null),
+      offresEnVente(settings),
+    ]);
+    const payant = Boolean(sp.plus);
+    const code = payant ? abonnement?.plan ?? null : null;
+    const offre = code ? offres.find((o) => o.code === code) : null;
+    return {
+      current: {
+        plan: code,
+        name: offre?.name ?? null,
+        free: !payant,
+        team: Boolean(abonnement?.exempt) && !code,
+        quotaBytes: sp.quotaBytes,
+        maxFileBytes: sp.maxFileBytes,
+        monthlyBytes: monthlyEgressLimit(sp.quotaBytes, settings),
+        endsAt: code ? abonnement?.endsAt ?? null : null,
+        autoRenew: code ? Boolean(abonnement?.autoRenew) : false,
+      },
+      free: { quotaBytes: settings.baseQuotaBytes, maxFileBytes: settings.maxFileBytes },
+      plans: offres,
+    };
+  }
+
   return {
+    plans,
     overview,
     listFolder,
     recentAlbums,

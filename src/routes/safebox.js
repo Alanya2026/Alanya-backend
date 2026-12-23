@@ -256,6 +256,24 @@ router.get('/usage', auth, verrou, lecture, c.usage);
 
 /**
  * @swagger
+ * /api/safebox/plans:
+ *   get:
+ *     summary: "« Mon abonnement » : mon offre (espace, taille d'un fichier, téléchargements du mois, fin), l'offre gratuite et les offres en vente (non cliquables)"
+ *     description: >
+ *       Pas derrière le code PIN : rien du contenu du coffre. `current.endsAt` sert au rappel
+ *       7 jours avant la fin, calculé par l'application. `plans[].maxFileBytes` vient de
+ *       `plan.safebox_max_file_bytes` (migration 129), sinon de la taille de Plus des réglages.
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ current: { plan, name, free, team, quotaBytes, maxFileBytes, monthlyBytes, endsAt, autoRenew }, free: { quotaBytes, maxFileBytes }, plans: [{ code, name, safeboxBytes, maxFileBytes, price, currency, durationMonths, recommended }] }"
+ */
+router.get('/plans', auth, lecture, c.plans);
+
+/**
+ * @swagger
  * /api/safebox/shares:
  *   post:
  *     summary: "Partager dans une discussion dont je suis membre — { conversationId, fileId | fileIds + title | folderId, noSave? }"

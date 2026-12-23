@@ -56,6 +56,7 @@ exports.shareInfo = route('shareInfo', (s, req) => s.shareInfo(moi(req), req.par
 exports.shareItems = route('shareItems', (s, req) => s.shareItems(moi(req), req.params.id, { cursor: req.query.cursor }));
 exports.shareDownload = route('shareDownload', (s, req) => s.shareDownload(moi(req), req.params.id, { item: req.query.item }));
 exports.saveShare = route('saveShare', (s, req) => s.saveShare(moi(req), req.params.id, req.body), 201);
+exports.plans = route('plans', (s, req) => s.plans(moi(req)));
 exports.receivedShares = route('receivedShares', (s, req) => s.receivedShares(moi(req), { cursor: req.query.cursor }));
 exports.shareRecipients = route('shareRecipients', (s, req) => s.shareRecipients(moi(req), req.params.id));
 exports.revokeShare = route('revokeShare', (s, req) => s.revokeShare(moi(req), req.params.id));
