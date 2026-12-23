@@ -2,6 +2,8 @@
 // code QR d'identité (`/q/…`) et lien de pack de stickers (`/s/…`). Une seule
 // feuille de style, un seul échappement HTML, les mêmes boutons de boutiques.
 
+const { lienAndroid } = require('./androidApk');
+
 const APP_SCHEME = process.env.QR_APP_SCHEME || 'alanya';
 const PLAY_URL = process.env.QR_PLAY_STORE_URL || '';
 const APPSTORE_URL = process.env.QR_APP_STORE_URL || '';
@@ -66,9 +68,12 @@ const page = ({ titre, corps }) => `<!doctype html>
 <div class="carte">${corps}</div>
 `;
 
-/** Boutons de repli vers les boutiques (vides tant que les URL ne sont pas configurées). */
+/**
+ * Boutons de repli vers les boutiques (vides tant que les URL ne sont pas
+ * configurées). Sans lien Play Store, Android pointe vers l'APK publié (/android).
+ */
 const boutonsStore = () => [
-  PLAY_URL && `<a class="bouton secondaire" href="${esc(PLAY_URL)}">Télécharger sur Android</a>`,
+  lienAndroid(PLAY_URL) && `<a class="bouton secondaire" href="${esc(lienAndroid(PLAY_URL))}">Télécharger sur Android</a>`,
   APPSTORE_URL && `<a class="bouton secondaire" href="${esc(APPSTORE_URL)}">Télécharger sur iPhone</a>`,
 ].filter(Boolean).join('\n');
 

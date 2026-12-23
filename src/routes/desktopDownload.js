@@ -3,10 +3,11 @@
 
 const express = require('express');
 const router = express.Router();
-const { showDesktopPage, showVersion, sendFile } = require('../controllers/desktopDownloadController');
+const { showDesktopPage, showVersion, sendFile, sendApk } = require('../controllers/desktopDownloadController');
 
 router.get('/coffre', showDesktopPage);
 router.get('/coffre/version.json', showVersion);
 router.get('/coffre/files/:nom', sendFile);
+router.get('/android', sendApk);
 
 module.exports = router;

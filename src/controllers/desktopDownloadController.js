@@ -13,12 +13,14 @@
  *
  * Routes : GET /coffre (la page), GET /coffre/version.json (lu par
  * l'application pour annoncer une nouvelle version), GET /coffre/files/:nom
- * (seulement les fichiers que version.json annonce).
+ * (seulement les fichiers que version.json annonce), GET /android (l'APK du
+ * téléphone, publié à la main : voir utils/androidApk.js).
  */
 
 const fs = require('fs');
 const path = require('path');
 const { renderPage, escapeHtml: esc, langueDe } = require('./legalController');
+const { lireApk, LIEN_ANDROID } = require('../utils/androidApk');
 
 const dossier = () =>
   process.env.DESKTOP_DOWNLOADS_DIR || path.join(__dirname, '..', '..', 'downloads', 'coffre');
@@ -111,6 +113,15 @@ const TEXTES = {
       'Scannez le code, puis confirmez sur le téléphone.',
     ],
     mettreAJour: "Mettre à jour : quand une nouvelle version sort, l'application le signale. Téléchargez-la ici et installez-la par-dessus, sans perdre votre connexion.",
+    androidTitre: 'Sur le téléphone Android',
+    androidBouton: 'Télécharger pour Android',
+    androidMaj: (d) => `Mise à jour du ${d}`,
+    androidEtapes: [
+      'Ouvrez cette page sur le téléphone et téléchargez le fichier.',
+      "Ouvrez le fichier téléchargé. Si le téléphone demande d'autoriser l'installation depuis le navigateur, appuyez sur « Paramètres », activez l'autorisation, puis revenez en arrière.",
+      "Appuyez sur « Installer ». Si Google Play Protect signale une application inconnue, appuyez sur « Plus de détails », puis « Installer quand même ».",
+      "Si l'application est déjà sur le téléphone, elle est mise à jour : vos discussions et votre coffre restent en place.",
+    ],
     empreintes: 'Empreintes SHA-256',
   },
   en: {
@@ -144,18 +155,27 @@ const TEXTES = {
       'Scan the code, then confirm on the phone.',
     ],
     mettreAJour: 'Updating: when a new version comes out, the app tells you. Download it here and install it over the old one; you stay signed in.',
+    androidTitre: 'On an Android phone',
+    androidBouton: 'Download for Android',
+    androidMaj: (d) => `Updated ${d}`,
+    androidEtapes: [
+      'Open this page on the phone and download the file.',
+      'Open the downloaded file. If the phone asks you to allow installs from the browser, tap “Settings”, turn it on, then go back.',
+      'Tap “Install”. If Google Play Protect warns about an unknown app, tap “More details”, then “Install anyway”.',
+      'If the app is already on the phone, it is updated: your chats and your SafeBox stay in place.',
+    ],
     empreintes: 'SHA-256 checksums',
   },
 };
 
-function corps(langue, v) {
+function corps(langue, v, apk = null) {
   const t = TEXTES[langue];
   const liste = (etapes) => `<ol>${etapes.map((e) => `<li>${esc(e)}</li>`).join('')}</ol>`;
   const bouton = (fiche, libelle, secondaire) =>
     fiche
       ? `<a class="cta${secondaire ? ' sec' : ''}" href="/coffre/files/${encodeURIComponent(fiche.file)}" download>${esc(libelle)}${fiche.bytes ? ` · ${esc(taille(fiche.bytes, langue))}` : ''}</a>`
       : '';
-  const fiches = v ? [v.windows, v.deb, v.appimage].filter(Boolean) : [];
+  const fiches = [...(v ? [v.windows, v.deb, v.appimage] : []), apk].filter(Boolean);
   const notes = v?.notes?.[langue];
   return `
 <h1>${esc(t.h1)}</h1>
@@ -171,6 +191,10 @@ ${liste(t.linEtapes)}
 <h2>${esc(t.connecter)}</h2>
 ${liste(t.connEtapes)}
 <p>${esc(t.mettreAJour)}</p>
+${apk ? `<h2>${esc(t.androidTitre)}</h2>
+${apk.date ? `<p class="maj">${esc(t.androidMaj(apk.date))}</p>` : ''}
+<p><a class="cta" href="${LIEN_ANDROID}" download>${esc(t.androidBouton)}${apk.bytes ? ` · ${esc(taille(apk.bytes, langue))}` : ''}</a></p>
+${liste(t.androidEtapes)}` : ''}
 ${fiches.some((f) => f.sha256) ? `<h2>${esc(t.empreintes)}</h2><p style="font-size:13px;word-break:break-all">${fiches
     .filter((f) => f.sha256)
     .map((f) => `${esc(f.file)}<br><code>${esc(f.sha256)}</code>`)
@@ -187,7 +211,7 @@ function showDesktopPage(req, res) {
     description: t.description,
     chemin: '/coffre',
     langue,
-    corps: corps(langue, lireVersion()),
+    corps: corps(langue, lireVersion(), lireApk()),
   }));
 }
 
@@ -213,4 +237,15 @@ function sendFile(req, res) {
   });
 }
 
-module.exports = { showDesktopPage, showVersion, sendFile, lireVersion, valider };
+/** GET /android : le dernier APK publié, sous son nom daté. */
+function sendApk(req, res) {
+  const apk = lireApk();
+  if (!apk) return res.status(404).type('text').send('Introuvable');
+  // Adresse fixe, fichier qui change : pas de copie gardée par le navigateur.
+  res.set('Cache-Control', 'no-cache');
+  return res.download(path.join(dossier(), apk.file), apk.file, (err) => {
+    if (err && !res.headersSent) res.status(404).type('text').send('Introuvable');
+  });
+}
+
+module.exports = { showDesktopPage, showVersion, sendFile, sendApk, lireVersion, valider };

@@ -12,6 +12,8 @@
  * mensonge, et Google compare la politique au comportement de l'app.
  */
 
+const { lienAndroid } = require('../utils/androidApk');
+
 const PLAY_URL = process.env.QR_PLAY_STORE_URL || '';
 const APPSTORE_URL = process.env.QR_APP_STORE_URL || '';
 
@@ -104,7 +106,8 @@ const _page = ({ titre, description, chemin, langue, corps }) => {
 };
 
 const _boutonsMagasins = (langue) => {
-  const play = _sanitizeUrl(PLAY_URL);
+  // Sans lien Play Store, l'APK publié sur le site (/android) s'il existe.
+  const play = _sanitizeUrl(PLAY_URL) || lienAndroid('');
   const store = _sanitizeUrl(APPSTORE_URL);
   const android = langue === 'fr' ? 'Télécharger sur Android' : 'Download for Android';
   const ios = langue === 'fr' ? 'Télécharger sur iPhone' : 'Download for iPhone';

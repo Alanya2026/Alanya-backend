@@ -10,7 +10,9 @@ const path = require('path');
 
 const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'coffre-dl-'));
 process.env.DESKTOP_DOWNLOADS_DIR = dossier;
-const { showDesktopPage, showVersion, sendFile, valider } = require('./desktopDownloadController');
+const { showDesktopPage, showVersion, sendFile, sendApk, valider } = require('./desktopDownloadController');
+const { validerApk } = require('../utils/androidApk');
+const { boutonsStore } = require('../utils/landingPage');
 
 let ok = 0;
 const test = (nom, fn) => {
@@ -91,6 +93,47 @@ test('un version.json piégé est assaini', () => {
   const page = appeler(showDesktopPage, {}).corps;
   assert.doesNotMatch(page, /<script>alert/);
   assert.strictEqual(valider({ version: '1.0' }), null);
+});
+
+const ecrireApk = (j) => {
+  const f = path.join(dossier, 'android.json');
+  fs.writeFileSync(f, JSON.stringify(j));
+  const t = new Date(Date.now() + Math.floor(Math.random() * 1e6));
+  fs.utimesSync(f, t, t);
+};
+
+test('sans APK publié : ni partie Android ni bouton, /android en 404', () => {
+  ecrireVersion(VERSION);
+  assert.doesNotMatch(appeler(showDesktopPage, {}).corps, /Sur le téléphone Android/);
+  assert.strictEqual(appeler(sendApk, {}).code, 404);
+  assert.doesNotMatch(boutonsStore(), /\/android/);
+});
+
+const APK = { date: '2026-12-23', file: 'AlanyaBox-2026-12-23.apk', bytes: 257 * 1024 * 1024, sha256: 'd'.repeat(64) };
+
+test('avec un APK : partie Android, lien fixe /android, empreinte, boutons de repli', () => {
+  ecrireApk(APK);
+  const fr = appeler(showDesktopPage, {}).corps;
+  assert.match(fr, /Sur le téléphone Android/);
+  assert.match(fr, /href="\/android" download>Télécharger pour Android · 257 Mo/);
+  assert.match(fr, /Installer quand même/);
+  assert.match(fr, /AlanyaBox-2026-12-23\.apk<br><code>d{64}/);
+  assert.match(appeler(showDesktopPage, { query: { lang: 'en' } }).corps, /Download for Android · 257 MB/);
+  const envoi = appeler(sendApk, {});
+  assert.deepStrictEqual(envoi.envoi, { p: path.join(dossier, APK.file), nom: APK.file });
+  assert.strictEqual(envoi.headers['Cache-Control'], 'no-cache');
+  assert.match(boutonsStore(), /href="\/android">Télécharger sur Android/);
+  // L'APK ne passe pas par /coffre/files, réservé aux fichiers du PC.
+  assert.strictEqual(appeler(sendFile, { params: { nom: APK.file } }).code, 404);
+});
+
+test('un android.json piégé est refusé', () => {
+  assert.strictEqual(validerApk({ file: '../../.env' }), null);
+  assert.strictEqual(validerApk({ file: 'x.exe' }), null);
+  assert.strictEqual(validerApk({ ...APK, sha256: 'zz' }).sha256, null);
+  ecrireApk({ file: '../server.js' });
+  assert.strictEqual(appeler(sendApk, {}).code, 404);
+  assert.doesNotMatch(appeler(showDesktopPage, {}).corps, /Sur le téléphone Android/);
 });
 
 fs.rmSync(dossier, { recursive: true, force: true });
