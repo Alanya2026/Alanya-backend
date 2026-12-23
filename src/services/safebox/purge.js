@@ -308,6 +308,16 @@ async function runSafeboxPurge(opts, { trigger = 'auto', db = pool, storage = de
     // Coffre pas encore configuré sur ce serveur : rien n'a pu être déposé.
     return { ignore: 'MEGA S4 non configuré' };
   }
+  // Surplus après la nouvelle grille (lot 5) : dates, rappels, suppression.
+  // Avant la corbeille : ce qu'il supprime devient orphelin et part ce soir.
+  let surplus = null;
+  try {
+    const { safeboxService } = require('./service');
+    surplus = await safeboxService().surplusSweep();
+  } catch (e) {
+    console.error('[Coffre] surplus :', e.message);
+    surplus = { erreur: e.message };
+  }
   let corbeille;
   try {
     corbeille = await expireTrash(db, opts);
@@ -364,7 +374,7 @@ async function runSafeboxPurge(opts, { trigger = 'auto', db = pool, storage = de
   // `rapproches` : objets sans fichier supprimés ; `perdus` : fichiers dont le
   // contenu manque chez MEGA (null hors passage hebdomadaire ou sans migration 106).
   return {
-    corbeille, abandons, orphelins, ...ramassage, telechargements, sorties, joursSorties,
+    surplus, corbeille, abandons, orphelins, ...ramassage, telechargements, sorties, joursSorties,
     rapproches: r ? r.supprimes : null,
     perdus: r ? r.perdus : null,
   };

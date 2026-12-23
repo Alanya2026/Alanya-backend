@@ -13,7 +13,7 @@ const { adminAudit } = require('../middleware/adminAudit');
 router.use(adminAudit);
 const { getPurges, updatePurge, runPurgeNow } = require('../controllers/admin/purges');
 const {
-  getSafeboxAdmin, updateSafeboxSettings, getUserSafebox, deleteUserSafeboxPin,
+  getSafeboxAdmin, updateSafeboxSettings, getUserSafebox, deleteUserSafeboxPin, setUserSafeboxSpace,
 } = require('../controllers/admin/safebox');
 const {
   getReportSafebox, revokeReportSafebox, deleteReportSafebox,
@@ -355,6 +355,18 @@ router.get('/users/:id/safebox',           adminAuth, requirePermission('safebox
  *     security: [{ bearerAuth: [] }]
  */
 router.delete('/users/:id/safebox/pin',    adminAuth, requirePermission('safebox.pin'), deleteUserSafeboxPin);
+/**
+ * @swagger
+ * /api/admin/users/{id}/safebox/space:
+ *   put:
+ *     summary: "Coffre-fort — espace d'un compte admin, au-dessus des abonnements ({ bytes } ou null), super-admin (lot 5, migration 131)"
+ *     tags: [Admin]
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       409:
+ *         description: SAFEBOX_SPACE_STAFF_ONLY (pas un compte admin), MIGRATION_REQUIRED
+ */
+router.put('/users/:id/safebox/space',     adminAuth, requirePermission('safebox.settings'), setUserSafeboxSpace);
 
 /**
  * @swagger

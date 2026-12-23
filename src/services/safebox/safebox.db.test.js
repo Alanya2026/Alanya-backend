@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique 131_grille_offres; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -1064,27 +1064,28 @@ test('« Mon abonnement » : mon offre, l\'offre gratuite et les offres en vente
   // La table d'avant la migration 129 : la taille de Plus pour toutes les offres.
   await pool.query(`CREATE TABLE plan (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(40), name_i18n JSON,
     safebox_bytes BIGINT NULL, price_amount INT, currency CHAR(3), duration_months TINYINT,
-    is_active TINYINT, is_featured TINYINT, sort_order SMALLINT)`);
+    is_active TINYINT, is_featured TINYINT, is_recommended TINYINT NOT NULL DEFAULT 0, sort_order SMALLINT)`);
   try {
     await pool.query(`INSERT INTO plan (code, name_i18n, safebox_bytes, price_amount, currency, duration_months, is_active, is_featured, sort_order)
       VALUES ('plus', '{"fr":"Plus"}', 200 * 1048576, 6000, 'XAF', 12, 1, 0, 2),
-             ('confort', '{"fr":"Confort"}', 400 * 1048576, 10000, 'XAF', 12, 1, 1, 3),
+             ('confort', '{"fr":"Confort"}', 400 * 1048576, 10000, 'XAF', 12, 1, 0, 3),
              ('ancien', '{"fr":"Ancien"}', 10, 1, 'XAF', 12, 0, 0, 1)`);
     r = await avecAbonnement(gratuit, null).plans(E);
     assert.deepStrictEqual(r.plans.map((p) => p.code), ['plus', 'confort'], 'actives seulement, dans l\'ordre');
     assert.strictEqual(r.plans[0].maxFileBytes, Math.max(reglages.maxFileBytes, reglages.maxFileBytesPlus));
     assert.deepStrictEqual(r.plans[1].name, { fr: 'Confort' });
-    assert.strictEqual(r.plans[1].recommended, true);
     assert.strictEqual(r.plans[1].price, 10000);
 
     // Après la migration 129 : la taille propre à chaque offre.
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../../../migrations/129_plan_taille_fichier_coffre.sql'), 'utf8');
     for (const q of sql.replace(/^--.*$/gm, '').split(';').map((x) => x.trim()).filter(Boolean)) await pool.query(q);
-    await pool.query("UPDATE plan SET safebox_max_file_bytes = 5 * 1073741824 WHERE code = 'confort'");
+    await pool.query("UPDATE plan SET safebox_max_file_bytes = 5 * 1073741824, is_recommended = 1 WHERE code = 'confort'");
     // Abonné à Plus : son offre, sa fin, son renouvellement.
     const plus = { quotaBytes: 200 * Mio, maxFileBytes: 2 * 1024 * Mio, plus: true };
     r = await avecAbonnement(plus, { plan: 'plus', endsAt: '2027-03-14T00:00:00.000Z', autoRenew: false, exempt: false }).plans(E);
     assert.strictEqual(r.plans.find((p) => p.code === 'confort').maxFileBytes, 5 * 1073741824);
+    assert.strictEqual(r.plans.find((p) => p.code === 'confort').recommended, true, '« Recommandé » : is_recommended');
+    assert.strictEqual(r.plans.find((p) => p.code === 'plus').recommended, false);
     assert.strictEqual(r.current.plan, 'plus');
     assert.deepStrictEqual(r.current.name, { fr: 'Plus' });
     assert.strictEqual(r.current.free, false);
@@ -1101,6 +1102,80 @@ test('« Mon abonnement » : mon offre, l\'offre gratuite et les offres en vente
   } finally {
     await pool.query('DROP TABLE IF EXISTS plan');
   }
+});
+
+test('surplus après la grille (lot 5) : 60 jours, rappels à 30, 7 et 1 jour, puis suppression', async () => {
+  const S = await compte('surplus');
+  const L = await compte('surplus-libere');
+  const racinesS = Object.fromEntries((await svc.overview(S)).roots.map((r) => [r.root, r.id]));
+  const racinesL = Object.fromEntries((await svc.overview(L)).roots.map((r) => [r.root, r.id]));
+  const ancien = await deposerFichier(S, racinesS.documents, 'ancien.pdf', 60);
+  await new Promise((r) => setTimeout(r, 1100)); // created_at à la seconde
+  const recent = await deposerFichier(S, racinesS.documents, 'recent.pdf', 60);
+  const aLiberer = await deposerFichier(L, racinesL.documents, 'gros.pdf', 150);
+  const messages = [];
+  const petit = createSafeboxService({
+    db: pool, getStorage: () => stockage, env, trashDays: async () => 30,
+    getSettings: async () => ({ ...reglages, baseQuotaBytes: 100 }),
+    // 100 octets pour les deux comptes du test, beaucoup pour les autres :
+    // le passage voit tous les coffres de la base.
+    spaceFor: async (id, r) => ({
+      quotaBytes: [S, L].includes(id) ? r.baseQuotaBytes : 1024 ** 4, maxFileBytes: r.maxFileBytes, plus: false,
+    }),
+    notify: async (id, m) => { messages.push({ id, ...m }); },
+  });
+  const JOUR = 24 * 3600 * 1000;
+  const t0 = new Date();
+  const date = async (id) => (await pool.query(
+    'SELECT surplus_purge_at, surplus_reminded FROM safebox_account WHERE alanyaID = ?', [id]))[0][0];
+
+  let b = await petit.surplusSweep({ now: t0 });
+  assert.strictEqual(b.dates, 2, 'une date pour chacun des deux coffres');
+  const d = await date(S);
+  assert.ok(Math.abs(new Date(d.surplus_purge_at) - t0 - 60 * JOUR) < 5000, 'dans 60 jours');
+  assert.strictEqual(Number(d.surplus_reminded), 60);
+  const premier = messages.find((m) => m.id === S);
+  assert.strictEqual(premier.type, 'safebox_surplus');
+  assert.match(premier.title, /votre espace est maintenant de/);
+  assert.ok((await petit.overview(S)).quota.surplusPurgeAt, 'l\'application voit la date');
+
+  // Rien de neuf le lendemain.
+  messages.length = 0;
+  await petit.surplusSweep({ now: new Date(t0.getTime() + JOUR) });
+  assert.strictEqual(messages.filter((m) => m.id === S).length, 0);
+  // L libère sa place : la date tombe, sans message.
+  await svc.trashFile(L, aLiberer.id);
+  await svc.emptyTrash(L);
+  b = await petit.surplusSweep({ now: new Date(t0.getTime() + 2 * JOUR) });
+  assert.strictEqual((await date(L)).surplus_purge_at, null);
+  assert.ok(b.annules >= 1);
+
+  // Rappels : à 30 jours, puis 7, puis 1, une seule fois chacun.
+  const rappel = async (jours) => {
+    messages.length = 0;
+    await petit.surplusSweep({ now: new Date(t0.getTime() + (60 - jours) * JOUR + 60_000) });
+    return messages.filter((m) => m.id === S);
+  };
+  assert.strictEqual((await rappel(30)).length, 1);
+  assert.strictEqual(Number((await date(S)).surplus_reminded), 30);
+  assert.strictEqual((await rappel(29)).length, 0, 'pas deux fois');
+  const sept = await rappel(7);
+  assert.strictEqual(sept.length, 1);
+  assert.match(sept[0].title, /supprimés dans/);
+  assert.strictEqual((await rappel(1)).length, 1);
+  assert.match(messages[0].title, /demain/);
+
+  // Le jour venu : le surplus part, le plus récent d'abord.
+  messages.length = 0;
+  b = await petit.surplusSweep({ now: new Date(t0.getTime() + 60 * JOUR + 60_000) });
+  assert.strictEqual(b.purges, 1);
+  assert.ok((await petit.usageOf(S)).usedBytes <= 100);
+  const [[reste]] = await pool.query('SELECT COUNT(*) n FROM safebox_file WHERE id = ?', [ancien.id]);
+  const [[parti]] = await pool.query('SELECT COUNT(*) n FROM safebox_file WHERE id = ?', [recent.id]);
+  assert.strictEqual(Number(reste.n), 1, 'le plus ancien reste');
+  assert.strictEqual(Number(parti.n), 0, 'le plus récent est parti');
+  assert.strictEqual((await date(S)).surplus_purge_at, null);
+  assert.match(messages[0].title, /supprimés/);
 });
 
 test('fin d\'Alanya Plus : envois et corbeille d\'abord, puis les plus récents', async () => {

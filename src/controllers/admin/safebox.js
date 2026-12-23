@@ -17,7 +17,7 @@ const { getSafeboxSettings, invalidateSafeboxSettings } = require('../../service
 const { storageConfigured, r2Configured } = require('../../services/safebox/storage');
 const { providerUsage } = require('../../services/safebox/providers');
 const { doualaMonth, egressSummary } = require('../../services/safebox/egress');
-const { createPlusSpace } = require('../../services/safebox/plusSpace');
+const { createPlusSpace, isStaff } = require('../../services/safebox/plusSpace');
 const { SafeboxError } = require('../../services/safebox/errors');
 
 const Gio = 1024 ** 3;
@@ -354,10 +354,34 @@ const getUserSafebox = async (req, res) => {
     const sorties = await egressSummary(pool, { alanyaID, quotaBytes: espace.quotaBytes, settings: reglages });
     // Code PIN (migration 124) ; null sans la migration.
     const pin = await require('../../services/safebox/pin').pinService().adminStatus(alanyaID);
+    // Lot 5 (migration 131) : l'espace donné à un compte admin, et la date de
+    // suppression du surplus ; null sans la migration.
+    let donne = null;
+    let surplusPurgeAt = null;
+    try {
+      const [[a]] = await pool.query(
+        'SELECT quota_override_bytes, surplus_purge_at FROM safebox_account WHERE alanyaID = ?', [alanyaID],
+      );
+      donne = a?.quota_override_bytes == null ? null : Number(a.quota_override_bytes);
+      surplusPurgeAt = a?.surplus_purge_at ? new Date(a.surplus_purge_at).toISOString() : null;
+    } catch (e) {
+      if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+    }
+    let typeCompte = 0;
+    try {
+      const [[u]] = await pool.query('SELECT type_compte FROM users WHERE alanyaID = ?', [alanyaID]);
+      typeCompte = u?.type_compte ?? 0;
+    } catch (e) {
+      if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+    }
     return res.json({
       vault: Boolean(compte),
       quotaBytes: espace.quotaBytes,
       plus: Boolean(espace.plus),
+      // Seul un compte admin peut recevoir un espace choisi (lot 5).
+      staff: isStaff(typeCompte),
+      overrideBytes: donne,
+      surplusPurgeAt,
       usedBytes: occupe ? occupe.usedBytes : 0,
       trashBytes: occupe ? occupe.trashBytes : 0,
       originalBytes: occupe ? occupe.originalBytes : 0,
@@ -396,6 +420,46 @@ const deleteUserSafeboxPin = async (req, res) => {
   }
 };
 
+/** Bornes de l'espace qu'un super-admin peut donner : 1 Go à 10 To. */
+const ESPACE_DONNE_MIN = 1024 ** 3;
+const ESPACE_DONNE_MAX = 10 * 1024 ** 4;
+
+/**
+ * PUT /api/admin/users/:id/safebox/space — { bytes } (ou null pour revenir à
+ * la règle commune) : l'espace du coffre d'un COMPTE ADMIN (type_compte 1 à 4),
+ * au-dessus des abonnements (lot 5, décision du 22/12/2026). Super-admin
+ * (`safebox.settings`). Journalisé par adminAudit.
+ */
+const setUserSafeboxSpace = async (req, res) => {
+  const alanyaID = Number.parseInt(req.params.id, 10);
+  if (!Number.isSafeInteger(alanyaID) || alanyaID <= 0) return fail(res, 400, 'VALIDATION_FAILED', 'id invalide');
+  const brut = req.body?.bytes;
+  const octets = brut === null ? null : Number(brut);
+  if (octets !== null && (!Number.isSafeInteger(octets) || octets < ESPACE_DONNE_MIN || octets > ESPACE_DONNE_MAX)) {
+    return fail(res, 400, 'VALIDATION_FAILED', 'Espace entre 1 Go et 10 To', { min: ESPACE_DONNE_MIN, max: ESPACE_DONNE_MAX });
+  }
+  try {
+    const [[u]] = await pool.query('SELECT type_compte FROM users WHERE alanyaID = ?', [alanyaID]);
+    if (!u) return fail(res, 404, 'USER_NOT_FOUND', 'Utilisateur introuvable');
+    if (!isStaff(u.type_compte)) {
+      return fail(res, 409, 'SAFEBOX_SPACE_STAFF_ONLY', "Seul un compte admin peut recevoir un espace choisi");
+    }
+    await pool.query('INSERT IGNORE INTO safebox_account (alanyaID) VALUES (?)', [alanyaID]);
+    await pool.query('UPDATE safebox_account SET quota_override_bytes = ? WHERE alanyaID = ?', [octets, alanyaID]);
+    return getUserSafebox(req, res);
+  } catch (error) {
+    if (error.code === 'ER_BAD_FIELD_ERROR') {
+      return fail(res, 409, 'MIGRATION_REQUIRED', "Appliquer la migration 131 avant de donner un espace");
+    }
+    if (error.code === 'ER_NO_SUCH_TABLE') {
+      return fail(res, 503, 'SAFEBOX_UNAVAILABLE', 'Coffre-fort non installé (migration 101)');
+    }
+    console.error('[Admin] setUserSafeboxSpace :', error);
+    return failInternal(res);
+  }
+};
+
 module.exports = {
   getSafeboxAdmin, updateSafeboxSettings, parseSafeboxSettingsPatch, getUserSafebox, deleteUserSafeboxPin,
+  setUserSafeboxSpace,
 };

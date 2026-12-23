@@ -313,6 +313,8 @@ function createSafeboxService({
         baseQuotaBytes: settings.baseQuotaBytes,
         ...usage,
         byRoot: familles,
+        // Le surplus part à cette date (lot 5, 60 jours) ; null sinon.
+        surplusPurgeAt: await surplusPurgeAt(alanyaID),
       },
       roots: connues.map((root) => ({ id: racines[root].id, root })),
       limits: {
@@ -2550,6 +2552,143 @@ function createSafeboxService({
     return { id, revoked: true };
   }
 
+  // ── Surplus après la nouvelle grille (lot 5, migration 131) ─────────────
+
+  /**
+   * Le passage de nuit (purge `safebox`) : un coffre qui dépasse son espace
+   * (l'offre gratuite passée de 10 Go à 1 Go, 23/12/2026) reçoit une date de
+   * suppression du surplus à 60 jours, avec une notification ; puis des
+   * rappels à 30, 7 et 1 jour ; à la date, les fichiers en trop partent
+   * (même ordre que la fin d'Alanya Plus : envois, corbeille, puis les plus
+   * récents). Repasser sous son espace (place libérée, offre prise) annule
+   * tout. Les abonnés et les admins ne sont pas concernés, ni un abonnement
+   * fini dont la purge (30 jours) est déjà prévue (billing/featurePurge.js).
+   */
+  const SURPLUS_JOURS = 60;
+  const RAPPELS_SURPLUS = [30, 7, 1];
+  const JOUR_MS = 24 * 60 * 60 * 1000;
+
+  function texteSurplus({ joursRestants, usedBytes, quotaBytes, purgeAt, supprime = false }) {
+    const R2 = require('./egress');
+    const espaceTxt = R2.octetsLisibles(quotaBytes);
+    if (supprime) {
+      return {
+        title: 'Coffre-fort : fichiers en trop supprimés',
+        body: `Votre coffre dépassait votre espace de ${espaceTxt} : les fichiers les plus récents en trop ont été supprimés.`,
+      };
+    }
+    const quand = joursRestants <= 1 ? 'demain' : `dans ${joursRestants} jours`;
+    const date = new Date(purgeAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Africa/Douala' });
+    if (joursRestants >= SURPLUS_JOURS) {
+      return {
+        title: 'Coffre-fort : votre espace est maintenant de ' + espaceTxt,
+        body: `Votre coffre contient ${R2.octetsLisibles(usedBytes)}. Libérez de la place ou choisissez une offre avant le ${date} : `
+          + 'après cette date, les fichiers les plus récents en trop seront supprimés. En attendant, vous ne pouvez plus rien ajouter.',
+      };
+    }
+    return {
+      title: `Coffre-fort : les fichiers en trop seront supprimés ${quand}`,
+      body: `Votre coffre contient ${R2.octetsLisibles(usedBytes)} pour un espace de ${espaceTxt}. `
+        + `Libérez de la place ou choisissez une offre avant le ${date}.`,
+    };
+  }
+
+  async function surplusSweep({ now = new Date() } = {}) {
+    const settings = await getSettings();
+    let candidats;
+    try {
+      // Les coffres qui peuvent dépasser l'offre gratuite, et ceux dont une
+      // date est déjà posée (à retirer s'ils sont repassés dessous).
+      [candidats] = await db.query(
+        `SELECT a.alanyaID, a.surplus_purge_at, a.surplus_reminded
+           FROM safebox_account a
+           LEFT JOIN (SELECT d.alanyaID, SUM(d.t) AS octets
+                        FROM (SELECT DISTINCT f.alanyaID, b.id, b.stored_bytes + b.preview_bytes AS t
+                                FROM safebox_file f JOIN safebox_blob b ON b.id = f.blob_id) d
+                       GROUP BY d.alanyaID) u ON u.alanyaID = a.alanyaID
+          WHERE a.surplus_purge_at IS NOT NULL OR COALESCE(u.octets, 0) > ?`,
+        [settings.baseQuotaBytes],
+      );
+    } catch (e) {
+      if (e.code === 'ER_BAD_FIELD_ERROR' || e.code === 'ER_NO_SUCH_TABLE') return { ignore: 'migration 131 non appliquée' };
+      throw e;
+    }
+    const bilan = { dates: 0, rappels: 0, purges: 0, annules: 0, fichiers: 0 };
+    for (const c of candidats) {
+      const id = Number(c.alanyaID);
+      const sonEspace = await espace(id, settings);
+      const { usedBytes } = await usageOf(db, id);
+      const effacer = () => db.query(
+        'UPDATE safebox_account SET surplus_purge_at = NULL, surplus_reminded = NULL WHERE alanyaID = ?', [id],
+      );
+      if (usedBytes <= sonEspace.quotaBytes || sonEspace.plus) {
+        if (c.surplus_purge_at) {
+          await effacer();
+          bilan.annules += 1;
+        }
+        continue;
+      }
+      // Un abonnement fini a déjà sa purge à 30 jours : on ne double pas.
+      try {
+        const [[sub]] = await db.query(
+          'SELECT purge_after, purged_at FROM subscriber WHERE alanyaID = ? AND purge_after > ? AND purged_at IS NULL',
+          [id, now],
+        );
+        if (sub) continue;
+      } catch (e) {
+        if (e.code !== 'ER_NO_SUCH_TABLE' && e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+      }
+      const prevenir = async (texte) => {
+        if (!notify) return;
+        try {
+          await notify(id, { type: 'safebox_surplus', ...texte });
+        } catch (e) {
+          console.warn('[Coffre] rappel de surplus non envoyé :', e.message);
+        }
+      };
+      if (!c.surplus_purge_at) {
+        const purgeAt = new Date(now.getTime() + SURPLUS_JOURS * JOUR_MS);
+        await db.query(
+          'UPDATE safebox_account SET surplus_purge_at = ?, surplus_reminded = ? WHERE alanyaID = ?',
+          [purgeAt, SURPLUS_JOURS, id],
+        );
+        bilan.dates += 1;
+        await prevenir(texteSurplus({ joursRestants: SURPLUS_JOURS, usedBytes, quotaBytes: sonEspace.quotaBytes, purgeAt }));
+        continue;
+      }
+      const purgeAt = new Date(c.surplus_purge_at);
+      const joursRestants = Math.ceil((purgeAt.getTime() - now.getTime()) / JOUR_MS);
+      if (joursRestants <= 0) {
+        const r = await purgeExcess(id);
+        await effacer();
+        bilan.purges += 1;
+        bilan.fichiers += r.files;
+        if (r.files > 0) await prevenir(texteSurplus({ supprime: true, quotaBytes: sonEspace.quotaBytes }));
+        continue;
+      }
+      // Le plus proche des rappels atteints, une seule fois.
+      const deja = c.surplus_reminded == null ? Infinity : Number(c.surplus_reminded);
+      const rappel = RAPPELS_SURPLUS.filter((j) => joursRestants <= j && j < deja).pop();
+      if (rappel != null) {
+        await db.query('UPDATE safebox_account SET surplus_reminded = ? WHERE alanyaID = ?', [rappel, id]);
+        bilan.rappels += 1;
+        await prevenir(texteSurplus({ joursRestants, usedBytes, quotaBytes: sonEspace.quotaBytes, purgeAt }));
+      }
+    }
+    return bilan;
+  }
+
+  /** La date de suppression du surplus de ce coffre, ou null (migration 131). */
+  async function surplusPurgeAt(alanyaID) {
+    try {
+      const [[a]] = await db.query('SELECT surplus_purge_at FROM safebox_account WHERE alanyaID = ?', [alanyaID]);
+      return a?.surplus_purge_at ? new Date(a.surplus_purge_at).toISOString() : null;
+    } catch (e) {
+      if (e.code === 'ER_BAD_FIELD_ERROR') return null;
+      throw e;
+    }
+  }
+
   // ── Fin d'Alanya Plus (lot 4) ────────────────────────────────────────────
 
   /**
@@ -2783,15 +2922,16 @@ function createSafeboxService({
     try {
       [rows] = await db.query(
         `SELECT code, name_i18n, safebox_bytes, safebox_max_file_bytes, price_amount, currency,
-                duration_months, is_featured
+                duration_months, is_recommended AS recommande
            FROM plan WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`,
       );
     } catch (e) {
       if (e.code === 'ER_NO_SUCH_TABLE') return [];
       if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+      // Avant la migration 131 (« Recommandé ») ou la 129 (taille par offre).
       [rows] = await db.query(
         `SELECT code, name_i18n, safebox_bytes, NULL AS safebox_max_file_bytes, price_amount, currency,
-                duration_months, is_featured
+                duration_months, is_featured AS recommande
            FROM plan WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`,
       );
     }
@@ -2809,7 +2949,7 @@ function createSafeboxService({
       price: Number(p.price_amount),
       currency: p.currency,
       durationMonths: Number(p.duration_months),
-      recommended: Number(p.is_featured) === 1,
+      recommended: Number(p.recommande) === 1,
     }));
   }
 
@@ -2850,6 +2990,7 @@ function createSafeboxService({
 
   return {
     plans,
+    surplusSweep,
     overview,
     listFolder,
     recentAlbums,
