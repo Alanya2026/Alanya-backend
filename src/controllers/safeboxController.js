@@ -9,6 +9,7 @@ const { fail, failInternal } = require('../utils/apiError');
 const { SafeboxError } = require('../services/safebox/errors');
 const { SafeboxKeyUnavailable } = require('../services/safebox/keys');
 const { safeboxService } = require('../services/safebox/service');
+const { niveauDeRequete } = require('../services/appNiveauService');
 
 function sendError(res, err, tag) {
   if (err instanceof SafeboxError) return fail(res, err.status, err.code, err.message, err.extra);
@@ -54,7 +55,11 @@ exports.downloadFile = route('downloadFile', (s, req) => s.downloadFile(moi(req)
 exports.createShare = route('createShare', (s, req) => s.createShare(moi(req), req.body), 201);
 exports.shareInfo = route('shareInfo', (s, req) => s.shareInfo(moi(req), req.params.id));
 exports.shareItems = route('shareItems', (s, req) => s.shareItems(moi(req), req.params.id, { cursor: req.query.cursor }));
-exports.shareDownload = route('shareDownload', (s, req) => s.shareDownload(moi(req), req.params.id, { item: req.query.item }));
+// Le niveau de l'application : un partage sans enregistrement n'est servi
+// qu'à une version qui le respecte (service.shareDownload).
+exports.shareDownload = route('shareDownload', (s, req) => s.shareDownload(moi(req), req.params.id, {
+  item: req.query.item, niveau: niveauDeRequete(req),
+}));
 exports.saveShare = route('saveShare', (s, req) => s.saveShare(moi(req), req.params.id, req.body), 201);
 exports.plans = route('plans', (s, req) => s.plans(moi(req)));
 exports.receivedShares = route('receivedShares', (s, req) => s.receivedShares(moi(req), { cursor: req.query.cursor }));

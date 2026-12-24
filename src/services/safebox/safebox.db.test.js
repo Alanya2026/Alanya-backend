@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique 131_grille_offres; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique 131_grille_offres 132_safebox_musique_offerte; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -463,6 +463,39 @@ test('Musique (lot 4) : seulement de l\'audio, à la main ; un morceau d\'Audios
   assert.strictEqual(v.quota.byRoot.audios.files, 0);
   // Racine verrouillée, comme les autres.
   await refuse(svc.updateFolder(M, racines.musique, { name: 'Sons' }), 'SAFEBOX_ROOT_LOCKED');
+
+  // Un dossier d'Audios passe dans Musique avec ses sous-dossiers (24/12/2026).
+  const album = await svc.createFolder(M, { parentId: racines.audios, name: 'Concert' });
+  const sous = await svc.createFolder(M, { parentId: album.id, name: 'Rappels' });
+  await deposerFichier(M, sous.id, 'Final.mp3', 10);
+  await svc.updateFolder(M, album.id, { parentId: racines.musique });
+  const [lignes] = await pool.query('SELECT id, root, depth FROM safebox_folder WHERE id IN (?, ?) ORDER BY id', [album.id, sous.id]);
+  assert.deepStrictEqual(lignes.map((l) => l.root), ['musique', 'musique'], 'toute la descendance suit');
+  assert.deepStrictEqual(lignes.map((l) => Number(l.depth)), [1, 2]);
+  assert.strictEqual((await svc.overview(M)).quota.byRoot.musique.files, 3);
+  // Et revient dans Audios.
+  await svc.updateFolder(M, album.id, { parentId: racines.audios });
+  const [[retour]] = await pool.query('SELECT root FROM safebox_folder WHERE id = ?', [sous.id]);
+  assert.strictEqual(retour.root, 'audios');
+  // Une autre famille, jamais.
+  const photos = await svc.createFolder(M, { parentId: racines.photos, name: 'Vacances' });
+  await refuse(svc.updateFolder(M, photos.id, { parentId: racines.musique }), 'SAFEBOX_WRONG_FAMILY');
+  // Franchise musique (migration 132) : écouter sa musique ne compte pas,
+  // le même fichier rangé dans Audios si.
+  await svc.downloadFile(M, chanson.id);
+  const [[offert]] = await pool.query(
+    'SELECT own, free FROM safebox_egress WHERE alanyaID = ? AND blob_id = (SELECT blob_id FROM safebox_file WHERE id = ?)',
+    [M, chanson.id]);
+  assert.deepStrictEqual([Number(offert.own), Number(offert.free)], [1, 1], 'noté, offert');
+  const enAudios = await deposerFichier(M, racines.audios, 'Brouillon.mp3', 15);
+  await svc.downloadFile(M, enAudios.id);
+  const [[mois]] = await pool.query(
+    'SELECT own_bytes, music_free_bytes FROM safebox_egress_month WHERE alanyaID = ?', [M]);
+  assert.ok(Number(mois.music_free_bytes) > 0, 'musique offerte comptée à part');
+  assert.ok(Number(mois.own_bytes) > 0, 'Audios compte comme avant');
+  const conso = await svc.usage(M);
+  assert.strictEqual(conso.musicFreeBytes, Number(mois.music_free_bytes));
+  assert.strictEqual(conso.musicFreeAllowanceBytes, 500 * 1024 * 1024);
 });
 
 test('six dossiers (24/10/2026) : types acceptés, un contenu à plusieurs endroits compté une fois', async () => {
@@ -639,6 +672,13 @@ test('sans enregistrement (migration 128) : rien ne se garde, tout se regarde', 
   await refuse(svc.saveShare(D, seul.shareId), 'SAFEBOX_SHARE_NO_SAVE');
   assert.strictEqual((await svc.shareDownload(D, seul.shareId)).blocks.length, 1, 'regarder reste possible');
   assert.strictEqual((await svc.shareDownload(D, seul.shareId)).share.noSave, true);
+  // Une application d'avant le niveau 3 ne le reçoit pas : elle proposerait de le garder.
+  await refuse(svc.shareDownload(D, seul.shareId, { niveau: 2 }), 'SAFEBOX_SHARE_UPDATE_REQUIRED');
+  await refuse(svc.shareDownload(D, seul.shareId, { niveau: 0 }), 'SAFEBOX_SHARE_UPDATE_REQUIRED');
+  assert.strictEqual((await svc.shareDownload(D, seul.shareId, { niveau: 3 })).blocks.length, 1);
+  // L'expéditeur rouvre le sien, quel que soit le niveau ; un partage normal aussi.
+  assert.strictEqual((await svc.shareDownload(E, seul.shareId, { niveau: 0 })).blocks.length, 1);
+  assert.strictEqual((await svc.shareDownload(D, normal.shareId, { niveau: 0 })).blocks.length, 1);
   // L'expéditeur a déjà le fichier : « Garder » lui rend le sien.
   assert.strictEqual((await svc.saveShare(E, seul.shareId)).id, a.id);
 

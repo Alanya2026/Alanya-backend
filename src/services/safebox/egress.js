@@ -19,7 +19,10 @@
  *    (migration 119). Ferme le trou d'un script qui rediffuse son coffre ;
  *  - par compte et par MOIS calendaire (le 1er à minuit, Douala) :
  *    `egressMonthlyFactor` fois l'espace offert (migration 123). Ses propres
- *    fichiers y comptent mais ne sont jamais bloqués par cette limite.
+ *    fichiers y comptent mais ne sont jamais bloqués par cette limite ;
+ *  - sa propre musique (dossier Musique) ne compte nulle part tant que le mois
+ *    reste sous `egressMusicFreeBytes` (migration 132, 24/12/2026) ; au-delà,
+ *    elle compte comme le reste.
  *  Le compteur « N téléchargements par personne et par jour pour un même
  *  partage » vit dans service.js (`share_downloads_per_day`).
  *
@@ -103,6 +106,12 @@ function monthlyEgressLimit(quotaBytes, settings) {
   return foisEspace(settings.egressMonthlyFactor, quotaBytes);
 }
 
+/** Musique offerte par mois (sa propre musique), en octets ; 0 = aucune. */
+function musicFreeAllowance(settings) {
+  const n = Number(settings.egressMusicFreeBytes);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** Téléchargements permis par personne et par jour pour un même partage, ou null. */
 function shareDownloadsLimit(settings) {
   const n = Number(settings.shareDownloadsPerDay) || 0;
@@ -159,6 +168,13 @@ const sondes = {
     oui: false,
     a: 0,
   },
+  // 132 : colonne `free` de safebox_egress (musique offerte).
+  m132: {
+    sql: `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_egress' AND COLUMN_NAME = 'free'`,
+    oui: false,
+    a: 0,
+  },
 };
 async function aLaMigration(conn, nom) {
   const s = sondes[nom];
@@ -193,15 +209,17 @@ const colonneDe = (kind) => ({ own: 'own_bytes', received: 'received_bytes', kep
  * @param p.senderPlus l'expéditeur a-t-il Alanya Plus
  * @param p.shareId le partage, pour l'admin
  * @param p.own le compte télécharge ce qu'il a déposé lui-même
+ * @param p.music le fichier est dans son dossier Musique (franchise, migration 132)
  * @param p.personalQuotaBytes l'espace du coffre de qui télécharge
  * @param p.effects { alerts: [], readByOthers: [] }, rempli ici
  * @param p.now la date (tests)
- * @returns {'counted' | 'free' | 'off'} off : migration 118 absente, ou 119
- *   absente pour son propre fichier
+ * @returns {'counted' | 'free' | 'off'} free : repris dans les 2 heures, ou
+ *   musique offerte ; off : migration 118 absente, ou 119 absente pour son
+ *   propre fichier
  */
 async function chargeEgress(conn, {
   alanyaID, blob, senderId = null, senderPlus = false, shareId = null, settings,
-  own = false, personalQuotaBytes = null, effects = null, now = new Date(),
+  own = false, music = false, personalQuotaBytes = null, effects = null, now = new Date(),
 }) {
   const blobId = Number(blob.blob_id);
   const bytes = Number(blob.stored_bytes);
@@ -211,6 +229,7 @@ async function chargeEgress(conn, {
     // Avant la 119, son propre fichier ne se comptait pas : rien à noter.
     if (own && !m119) return 'off';
     const m123 = m119 && await aLaMigration(conn, 'm123');
+    const m132 = m123 && await aLaMigration(conn, 'm132');
     const mois = doualaMonth(now);
     const jour = doualaDay(now);
     let ligneMois = null;
@@ -218,8 +237,8 @@ async function chargeEgress(conn, {
       // Verrou du compte qui télécharge, même sans coffre ouvert chez lui.
       await conn.query('INSERT IGNORE INTO safebox_egress_month (alanyaID, period) VALUES (?, ?)', [alanyaID, mois.period]);
       [[ligneMois]] = await conn.query(
-        `SELECT own_bytes, received_bytes, kept_bytes, alert_level FROM safebox_egress_month
-          WHERE alanyaID = ? AND period = ? FOR UPDATE`,
+        `SELECT own_bytes, received_bytes, kept_bytes, alert_level${m132 ? ', music_free_bytes' : ''}
+           FROM safebox_egress_month WHERE alanyaID = ? AND period = ? FOR UPDATE`,
         [alanyaID, mois.period],
       );
     }
@@ -260,11 +279,30 @@ async function chargeEgress(conn, {
       return 'counted';
     }
 
-    // Limite du jour, depuis minuit à Douala : tout compris.
+    // Sa propre musique, sous la franchise du mois : notée (reprise dans les
+    // 2 heures, suivi), mais comptée nulle part. Le morceau qui la dépasse
+    // compte en entier, comme tous les suivants.
+    if (m132 && own && music) {
+      const franchise = musicFreeAllowance(settings);
+      if (franchise > 0 && Number(ligneMois.music_free_bytes) + bytes <= franchise) {
+        await conn.query(
+          'INSERT INTO safebox_egress (blob_id, alanyaID, sender_id, share_id, own, bytes, free) VALUES (?, ?, NULL, ?, 1, ?, 1)',
+          [blobId, alanyaID, shareId, bytes],
+        );
+        await conn.query(
+          'UPDATE safebox_egress_month SET music_free_bytes = music_free_bytes + ? WHERE alanyaID = ? AND period = ?',
+          [bytes, alanyaID, mois.period],
+        );
+        return 'free';
+      }
+    }
+
+    // Limite du jour, depuis minuit à Douala : tout compris, sauf la musique offerte.
     const limiteJour = personalEgressLimit(personalQuotaBytes, settings);
     if (limiteJour != null) {
       const [[s]] = await conn.query(
-        'SELECT COALESCE(SUM(bytes), 0) AS used FROM safebox_egress WHERE alanyaID = ? AND created_at >= ?',
+        `SELECT COALESCE(SUM(bytes), 0) AS used FROM safebox_egress
+          WHERE alanyaID = ? AND created_at >= ?${m132 ? ' AND free = 0' : ''}`,
         [alanyaID, jour.start],
       );
       if (!egressDecision({ used: Number(s.used), bytes, limit: limiteJour }).ok) {
@@ -465,8 +503,9 @@ async function usageReport(conn, { alanyaID, quotaBytes, settings, period = null
   const mois = period ? parsePeriod(period) : courant;
   if (!mois) throw new SafeboxError('VALIDATION_FAILED', 400, 'period : AAAA-MM');
   if (!(await aLaMigration(conn, 'm119')) || !(await aLaMigration(conn, 'm123'))) return null;
+  const m132 = await aLaMigration(conn, 'm132');
   const [[m]] = await conn.query(
-    `SELECT own_bytes, received_bytes, kept_bytes, read_by_others_bytes
+    `SELECT own_bytes, received_bytes, kept_bytes, read_by_others_bytes${m132 ? ', music_free_bytes' : ''}
        FROM safebox_egress_month WHERE alanyaID = ? AND period = ?`,
     [alanyaID, mois.period],
   );
@@ -497,6 +536,9 @@ async function usageReport(conn, { alanyaID, quotaBytes, settings, period = null
     keptBytes: kept,
     uploadBytes: Number(e.octets),
     readByOthersBytes: Number(m?.read_by_others_bytes) || 0,
+    // Sa musique écoutée sans compter ce mois-ci, et la franchise (migration 132).
+    musicFreeBytes: Number(m?.music_free_bytes) || 0,
+    musicFreeAllowanceBytes: m132 ? musicFreeAllowance(settings) : 0,
     days: jours.map((j) => ({
       day: j.day,
       ownBytes: Number(j.own_bytes),
@@ -524,6 +566,7 @@ module.exports = {
   senderEgressLimit,
   personalEgressLimit,
   monthlyEgressLimit,
+  musicFreeAllowance,
   shareDownloadsLimit,
   alertLevel,
   egressDecision,

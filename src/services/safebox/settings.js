@@ -25,6 +25,7 @@ function normalize(row) {
     egressSenderDailyBytesPlus: Number(r.egress_sender_daily_bytes_plus),
     egressPersonalQuotaFactor: Number(r.egress_personal_quota_factor),
     egressMonthlyFactor: Number(r.egress_monthly_factor), // migration 123
+    egressMusicFreeBytes: Number(r.egress_music_free_bytes), // migration 132
     shareDownloadsPerDay: Number(r.share_downloads_per_day), // migration 102, de retour le 21/12/2026
     storageMode: ['mega', 'r2', 'split'].includes(r.storage_mode) ? r.storage_mode : 'mega',
     storageR2Percent: Math.min(100, Math.max(0, Number(r.storage_r2_percent) || 0)),

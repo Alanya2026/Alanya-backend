@@ -11,6 +11,7 @@ const { fail, failInternal } = require('../../utils/apiError');
 const { BillingError } = require('../../services/billing/errors');
 const codes = require('../../services/billing/activationCodes');
 const { getPlan } = require('../../services/billing/catalog');
+const { resolvePlan } = require('../../services/billing/subscriptions');
 
 function sendError(res, err, tag) {
   if (err instanceof BillingError) return fail(res, err.status, err.code, err.message);
@@ -26,7 +27,9 @@ const toInt = (v) => {
 };
 
 /**
- * POST /admin/billing/codes — { count, label?, validity_days?, amount_paid? }
+ * POST /admin/billing/codes — { count, label?, validity_days?, amount_paid?, plan_id? }
+ *
+ * `plan_id` : l'offre des codes (24/12/2026) ; absent, l'offre mise en avant.
  *
  * Répond 201 avec les codes en clair, une seule fois.
  */
@@ -35,12 +38,13 @@ const generateBillingCodes = async (req, res) => {
   const count = toInt(body.count);
   const validityDays = body.validity_days === undefined ? codes.DEFAULT_VALIDITY_DAYS : toInt(body.validity_days);
   const amountPaid = body.amount_paid === undefined ? 0 : toInt(body.amount_paid);
+  const planId = body.plan_id === undefined || body.plan_id === null || body.plan_id === '' ? null : toInt(body.plan_id);
   try {
     const made = await codes.issueBatch({
-      count, label: body.label, adminId: req.user.alanyaID, validityDays, amountPaid,
+      count, label: body.label, adminId: req.user.alanyaID, validityDays, amountPaid, planId,
     });
-    const sale = await codes.getSalePlan();
-    const plan = sale ? await getPlan(sale.id) : null;
+    const choisi = await resolvePlan(planId);
+    const plan = await getPlan(choisi.id);
     res.set('Cache-Control', 'no-store');
     res.status(201).json({
       codes: made.map((m) => ({ id: m.id, code: m.code, hint: m.hint })),

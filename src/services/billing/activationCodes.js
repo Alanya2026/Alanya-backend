@@ -21,7 +21,7 @@ const { BillingError } = require('./errors');
 const { getBillingSettings } = require('./settings');
 const { effectivePhase, codeSecretBlocker } = require('./rules');
 const {
-  appendPeriod, graceToPreserve, notifyEntitlementsChanged,
+  appendPeriod, graceToPreserve, notifyEntitlementsChanged, resolvePlan,
 } = require('./subscriptions');
 const { scheduleChainJobs } = require('./billingSchedule');
 const {
@@ -175,7 +175,7 @@ async function issueActivationCode({
  */
 async function issueBatch({
   count, label = null, adminId, validityDays = DEFAULT_VALIDITY_DAYS, amountPaid = 0,
-  now = new Date(),
+  planId = null, now = new Date(),
 }) {
   if (!Number.isInteger(count) || count < 1 || count > MAX_BATCH) {
     throw new BillingError('INVALID_CODE_BATCH', 400, `count : entier entre 1 et ${MAX_BATCH}`);
@@ -188,8 +188,8 @@ async function issueBatch({
   }
   const cleanLabel = label == null ? null : String(label).trim().slice(0, 120) || null;
   const key = secret();
-  const plan = await getSalePlan();
-  if (!plan) throw new BillingError('PLAN_NOT_FOUND', 404, 'Aucun plan actif à vendre');
+  // L'offre choisie par l'admin (24/12/2026), sinon celle mise en avant.
+  const plan = await resolvePlan(planId);
 
   const conn = await pool.getConnection();
   try {

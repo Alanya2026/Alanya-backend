@@ -42,6 +42,7 @@ function parseSafeboxSettingsPatch(body) {
     egress_sender_daily_bytes_plus: [0, 100 * 1024 * Gio],
     egress_personal_quota_factor: [0, 1000], // migration 119 : par jour
     egress_monthly_factor: [0, 100], // migration 123 : par mois
+    egress_music_free_bytes: [0, 100 * Gio], // migration 132 : sa musique offerte par mois
     share_downloads_per_day: [0, 1000], // migration 102 : par personne et par partage
     // Fournisseurs (migration 121) ; plafonds en octets, 0 = sans plafond.
     storage_r2_percent: [0, 100],
@@ -288,6 +289,7 @@ const getSafeboxAdmin = async (req, res) => {
         egressSenderDailyBytesPlus: reglages.egressSenderDailyBytesPlus,
         egressPersonalQuotaFactor: reglages.egressPersonalQuotaFactor,
         egressMonthlyFactor: reglages.egressMonthlyFactor,
+        egressMusicFreeBytes: reglages.egressMusicFreeBytes,
         shareDownloadsPerDay: reglages.shareDownloadsPerDay,
         storageMode: reglages.storageMode,
         storageR2Percent: reglages.storageR2Percent,
@@ -330,7 +332,7 @@ const updateSafeboxSettings = async (req, res) => {
     return getSafeboxAdmin(req, res);
   } catch (error) {
     if (error.code === 'ER_BAD_FIELD_ERROR') {
-      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118, 119, 121 et 123 avant de régler le coffre');
+      return fail(res, 409, 'MIGRATION_REQUIRED', 'Appliquer les migrations 118, 119, 121, 123 et 132 avant de régler le coffre');
     }
     console.error('[Admin] updateSafeboxSettings :', error);
     return failInternal(res);

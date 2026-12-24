@@ -714,9 +714,14 @@ function createSafeboxService({
     return folderShape(f);
   }
 
-  /** Déplace un dossier et sa descendance sous `cible` (même famille, profondeur bornée). */
+  /**
+   * Déplace un dossier et sa descendance sous `cible` (même famille, profondeur
+   * bornée). Audios et Musique n'acceptent que des fichiers audio : un dossier
+   * passe de l'un à l'autre (24/12/2026), toute sa descendance avec lui.
+   */
   async function moveFolder(conn, alanyaID, dossier, cible, settings) {
-    if (cible.root !== dossier.root) {
+    const entreAudios = R.AUDIO_ROOTS.includes(cible.root) && R.AUDIO_ROOTS.includes(dossier.root);
+    if (cible.root !== dossier.root && !entreAudios) {
       throw new SafeboxError('SAFEBOX_WRONG_FAMILY', 400, 'Un dossier reste dans sa famille', { expectedRoot: dossier.root });
     }
     if (R.isWithin(cible.path, dossier.path)) {
@@ -737,10 +742,11 @@ function createSafeboxService({
       throw e;
     }
     const nouveau = R.childPath(cible.path, dossier.id);
+    // `root` suit : un dossier d'Audios rangé dans Musique devient de Musique.
     await conn.query(
-      `UPDATE safebox_folder SET path = CONCAT(?, SUBSTRING(path, ?)), depth = depth + ?
+      `UPDATE safebox_folder SET path = CONCAT(?, SUBSTRING(path, ?)), depth = depth + ?, root = ?
         WHERE alanyaID = ? AND path LIKE CONCAT(?, '%')`,
-      [nouveau, dossier.path.length + 1, delta, alanyaID, dossier.path],
+      [nouveau, dossier.path.length + 1, delta, cible.root, alanyaID, dossier.path],
     );
   }
 
@@ -1028,6 +1034,8 @@ function createSafeboxService({
     // (egress.js) : sinon « garder » puis télécharger contournerait la limite
     // des partages.
     const [[b]] = await db.query('SELECT alanyaID FROM safebox_blob WHERE id = ?', [f.blob_id]);
+    // Rangé dans Musique : sa propre musique a une franchise par mois (migration 132).
+    const [[d]] = await db.query('SELECT root FROM safebox_folder WHERE id = ?', [f.folder_id]);
     const settings = await getSettings();
     const personalQuotaBytes = await quotaFor(alanyaID, settings);
     const effects = newEgressEffects();
@@ -1035,7 +1043,8 @@ function createSafeboxService({
       // Verrou du compte : deux demandes simultanées ne dépassent pas son budget.
       await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
       await chargeEgress(conn, {
-        alanyaID, blob: f, settings, personalQuotaBytes, own: Number(b?.alanyaID) === Number(alanyaID), effects,
+        alanyaID, blob: f, settings, personalQuotaBytes, own: Number(b?.alanyaID) === Number(alanyaID),
+        music: d?.root === C.MUSIC_ROOT, effects,
       });
     });
     await applyEgressEffects(db, effects, { notify });
@@ -2275,6 +2284,15 @@ function createSafeboxService({
   async function shareDownload(alanyaID, shareId, query = {}) {
     const storage = ready();
     const { s, fichier } = await partageVisible(alanyaID, shareId);
+    // Partage sans enregistrement : seules les applications qui respectent
+    // la règle (niveau 3, 24/12/2026) en reçoivent le contenu ; une plus
+    // ancienne proposerait encore « Télécharger ». Le contrôleur donne
+    // toujours le niveau (0 sans en-tête) ; null seulement pour un appel interne.
+    if (Number(s.no_save || 0) && Number(s.sender_id) !== Number(alanyaID)
+        && query.niveau != null && Number(query.niveau) < C.NIVEAU_APP_SANS_ENREGISTREMENT) {
+      throw new SafeboxError('SAFEBOX_SHARE_UPDATE_REQUIRED', 403, 'Mettez à jour Alanya pour ouvrir ce partage',
+        { niveauMin: C.NIVEAU_APP_SANS_ENREGISTREMENT });
+    }
     const cible = estLot(s) ? await elementDuLot(s, query.item) : fichier;
     if (!cible) throw retire();
     // Le plan d'abord : un fichier perdu chez MEGA ne doit rien coûter.

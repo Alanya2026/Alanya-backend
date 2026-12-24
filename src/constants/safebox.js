@@ -64,6 +64,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   egress_personal_quota_factor: 3, // migration 119 : par jour, depuis minuit à Douala
   egress_monthly_factor: 3, // migration 123 : par mois calendaire
   share_downloads_per_day: 3, // migration 102 : par personne et par partage
+  // Migration 132 : sa propre musique écoutée sans compter, jusqu'à 500 Mo par mois.
+  egress_music_free_bytes: 500 * Mio,
   // Fournisseur des nouveaux fichiers (migration 121) : voir storage.js.
   storage_mode: 'mega',
   storage_r2_percent: 50,
@@ -124,7 +126,15 @@ const NOTE_TEXT_MAX = 200;
 const NOTE_AUDIO_MAX_MS = 5 * 60 * 1000;
 const NOTE_AUDIO_MAX_BYTES = 6 * Mio;
 
+/**
+ * Niveau de l'application (`kNiveauApp`) qui respecte les partages sans
+ * enregistrement (24/12/2026) : en dessous, le contenu d'un tel partage n'est
+ * pas servi au destinataire — l'application proposerait encore de le garder.
+ */
+const NIVEAU_APP_SANS_ENREGISTREMENT = 3;
+
 module.exports = {
+  NIVEAU_APP_SANS_ENREGISTREMENT,
   Kio,
   Mio,
   Gio,

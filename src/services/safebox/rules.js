@@ -84,6 +84,9 @@ function familyOf(ext, extensions) {
  * Vrai si un dossier de cette racine accepte un fichier de cette famille :
  * Albums et Partager acceptent tout, les quatre autres seulement la leur.
  */
+/** Les racines qui n'acceptent que des fichiers audio : un dossier passe de l'une à l'autre. */
+const AUDIO_ROOTS = Object.freeze(['audios', MUSIC_ROOT]);
+
 function acceptsFamily(root, famille) {
   if (root === MUSIC_ROOT) return famille === 'audios';
   return OPEN_ROOTS.includes(root) || root === famille;
@@ -458,6 +461,7 @@ module.exports = {
   extensionsFrom,
   familyOf,
   acceptsFamily,
+  AUDIO_ROOTS,
   assertFamily,
   assertRename,
   validateSizes,

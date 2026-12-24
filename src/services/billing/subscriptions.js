@@ -170,21 +170,39 @@ async function grantPeriod({
  * complète) ; la durée est celle choisie par l'administrateur. La coche
  * est optionnelle (`grantsBadge`).
  */
+/**
+ * L'offre d'un code ou d'un cadeau (24/12/2026) : celle que l'admin a choisie,
+ * active ; sans choix, l'offre mise en avant (Plus), sinon la plus longue.
+ */
+async function resolvePlan(planId = null, executor = pool) {
+  if (planId == null) {
+    const [[vente]] = await executor.execute(
+      'SELECT * FROM plan WHERE is_active = 1 ORDER BY is_featured DESC, duration_months DESC, id ASC LIMIT 1',
+    );
+    if (!vente) throw new BillingError('PLAN_NOT_FOUND', 404, 'Aucune offre active');
+    return vente;
+  }
+  if (!Number.isInteger(planId) || planId <= 0) {
+    throw new BillingError('PLAN_NOT_FOUND', 404, 'Offre introuvable');
+  }
+  const [[plan]] = await executor.execute('SELECT * FROM plan WHERE id = ? AND is_active = 1', [planId]);
+  if (!plan) throw new BillingError('PLAN_NOT_FOUND', 404, 'Offre introuvable ou désactivée');
+  return plan;
+}
+
 async function grantGift({
-  alanyaID, months, reason, adminId, grantsBadge = true, now = new Date(),
+  alanyaID, months, reason, adminId, grantsBadge = true, planId = null, now = new Date(),
 }) {
   const [[user]] = await pool.execute('SELECT alanyaID FROM users WHERE alanyaID = ?', [alanyaID]);
   if (!user) throw new BillingError('USER_NOT_FOUND', 404, 'Utilisateur introuvable');
-  const [[plan]] = await pool.execute(
-    'SELECT * FROM plan WHERE is_active = 1 ORDER BY is_featured DESC, duration_months DESC, id ASC LIMIT 1',
-  );
-  if (!plan) throw new BillingError('PLAN_NOT_FOUND', 404, 'Aucun plan actif à offrir');
+  const plan = await resolvePlan(planId);
   return grantPeriod({
     alanyaID, plan, now, source: PERIOD_SOURCE.GIFT, grantedBy: adminId, reason, months, grantsBadge,
   });
 }
 
 module.exports = {
+  resolvePlan,
   setBillingIo,
   getBillingIo,
   notifyEntitlementsChanged,

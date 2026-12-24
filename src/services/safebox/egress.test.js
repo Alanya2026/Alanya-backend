@@ -76,7 +76,7 @@ async function cas(nom, fn) {
   });
 
   // Base simulée : rend les lignes de safebox_egress filtrées comme MySQL.
-  function fausseBase({ absente = false, m119 = true, m123 = false } = {}) {
+  function fausseBase({ absente = false, m119 = true, m123 = false, m132 = false } = {}) {
     _oublierMigration();
     const lignes = [];
     const mois = new Map();
@@ -88,15 +88,16 @@ async function cas(nom, fn) {
       jours,
       query: async (sql, p) => {
         if (sql.includes('information_schema.TABLES')) return [[{ n: m123 ? 1 : 0 }]];
+        if (sql.includes("COLUMN_NAME = 'free'")) return [[{ n: m132 ? 1 : 0 }]];
         if (sql.includes('information_schema')) return [[{ n: m119 ? 1 : 0 }]];
         if (absente) throw Object.assign(new Error('absente'), { code: 'ER_NO_SUCH_TABLE' });
         // Migration 123 : les compteurs du mois et du jour.
         const cle = `${p?.[0]}|${p?.[1]}`;
         if (sql.startsWith('INSERT IGNORE INTO safebox_egress_month')) {
-          if (!mois.has(cle)) mois.set(cle, { own_bytes: 0, received_bytes: 0, kept_bytes: 0, alert_level: 0 });
+          if (!mois.has(cle)) mois.set(cle, { own_bytes: 0, received_bytes: 0, kept_bytes: 0, alert_level: 0, music_free_bytes: 0 });
           return [{}];
         }
-        if (sql.startsWith('SELECT own_bytes, received_bytes, kept_bytes, alert_level FROM safebox_egress_month')) {
+        if (sql.startsWith('SELECT own_bytes, received_bytes, kept_bytes, alert_level') && sql.includes('FROM safebox_egress_month')) {
           return [[mois.get(cle)].filter(Boolean)];
         }
         if (sql.startsWith('UPDATE safebox_egress_month SET alert_level')) {
@@ -120,6 +121,11 @@ async function cas(nom, fn) {
           const [qui, blob] = p;
           return [lignes.filter((l) => l.alanyaID === qui && l.blob === blob && dans(l, 2)).slice(0, 1)];
         }
+        if (sql.startsWith('INSERT INTO safebox_egress') && sql.includes(', free)')) {
+          // Musique offerte (migration 132) : (blob, qui, partage, octets).
+          lignes.push({ blob: p[0], alanyaID: p[1], sender: null, own: true, bytes: p[3], free: true, at: now });
+          return [{ insertId: lignes.length }];
+        }
         if (sql.startsWith('INSERT INTO safebox_egress')) {
           const avecOwn = sql.includes(', own,');
           const [blob, alanyaID, sender] = p;
@@ -129,7 +135,7 @@ async function cas(nom, fn) {
         let par;
         if (sql.includes('blob_id = ?')) par = (l) => l.blob === p[0] && (!sql.includes('own = 0') || !l.own);
         else if (sql.includes('sender_id = ?')) par = (l) => l.sender === p[0];
-        else if (sql.includes('alanyaID = ?')) par = (l) => l.alanyaID === p[0];
+        else if (sql.includes('alanyaID = ?')) par = (l) => l.alanyaID === p[0] && (!sql.includes('free = 0') || !l.free);
         else throw new Error(`requête inattendue : ${sql}`);
         const fen = lignes.filter((l) => par(l) && dans(l, 24));
         if (sql.includes('SUM(bytes)')) return [[{ used: fen.reduce((a, l) => a + l.bytes, 0) }]];
@@ -291,6 +297,47 @@ async function cas(nom, fn) {
       chargeEgress(db, { alanyaID: 3, blob: { blob_id: 8, stored_bytes: Gio }, own: true, personalQuotaBytes: Gio, settings: un }),
       (e) => e.code === 'SAFEBOX_PERSONAL_EGRESS_LIMIT' && e.extra.retryAt === doualaDay().end.toISOString(),
     );
+  });
+
+  await cas('musique (migration 132) : sa musique sous la franchise ne compte nulle part, au-delà si', async () => {
+    const db = fausseBase({ m123: true, m132: true });
+    // Limite du jour d'1 Gio, franchise de 2 Gio : deux morceaux d'1 Gio passent sans compter.
+    const r = { ...reglages, egressPersonalQuotaFactor: 1, egressMonthlyFactor: 3, egressFileFactor: 0, egressMusicFreeBytes: 2 * Gio };
+    const morceau = (i) => chargeEgress(db, {
+      alanyaID: 5, blob: { blob_id: 900 + i, stored_bytes: Gio }, own: true, music: true, personalQuotaBytes: Gio, settings: r,
+    });
+    assert.strictEqual(await morceau(1), 'free');
+    assert.strictEqual(await morceau(2), 'free', 'la limite du jour ignore la musique offerte');
+    let ligne = db.mois.get(`5|${doualaMonth().period}`);
+    assert.deepStrictEqual([ligne.own_bytes, ligne.music_free_bytes], [0, 2 * Gio]);
+    assert.strictEqual(db.jours.get(`5|${doualaDay().day}`), undefined, 'rien dans le compteur du jour');
+    // Réécouté dans les 2 heures : gratuit, sans user la franchise.
+    assert.strictEqual(await morceau(1), 'free');
+    assert.strictEqual(db.mois.get(`5|${doualaMonth().period}`).music_free_bytes, 2 * Gio);
+    // Le troisième dépasse la franchise : il compte, comme son propre fichier.
+    assert.strictEqual(await morceau(3), 'counted');
+    ligne = db.mois.get(`5|${doualaMonth().period}`);
+    assert.deepStrictEqual([ligne.own_bytes, ligne.music_free_bytes], [Gio, 2 * Gio]);
+    // Et la limite du jour reprend : un quatrième est refusé jusqu'à minuit.
+    await assert.rejects(morceau(4), (e) => e.code === 'SAFEBOX_PERSONAL_EGRESS_LIMIT');
+  });
+
+  await cas('musique : pas de franchise pour une copie gardée, sans la 132, ni à 0', async () => {
+    const r = { ...reglages, egressPersonalQuotaFactor: 0, egressFileFactor: 0, egressMusicFreeBytes: 2 * Gio };
+    let db = fausseBase({ m123: true, m132: true });
+    assert.strictEqual(await chargeEgress(db, {
+      alanyaID: 6, blob: { blob_id: 950, stored_bytes: Gio }, music: true, personalQuotaBytes: Gio, settings: r,
+    }), 'counted', 'copie gardée dans Musique');
+    assert.strictEqual(db.mois.get(`6|${doualaMonth().period}`).kept_bytes, Gio);
+    db = fausseBase({ m123: true });
+    assert.strictEqual(await chargeEgress(db, {
+      alanyaID: 6, blob: { blob_id: 951, stored_bytes: Gio }, own: true, music: true, personalQuotaBytes: Gio, settings: r,
+    }), 'counted', 'sans la migration 132');
+    db = fausseBase({ m123: true, m132: true });
+    assert.strictEqual(await chargeEgress(db, {
+      alanyaID: 6, blob: { blob_id: 952, stored_bytes: Gio }, own: true, music: true, personalQuotaBytes: Gio,
+      settings: { ...r, egressMusicFreeBytes: 0 },
+    }), 'counted', 'franchise à 0');
   });
 
   await cas('sans la migration 118 : aucune limite, aucune erreur', async () => {

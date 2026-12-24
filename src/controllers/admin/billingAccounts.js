@@ -185,7 +185,7 @@ const getUserBilling = async (req, res) => {
   }
 };
 
-/** POST /admin/users/:id/billing/gift — { months: 1..24, reason, grantsBadge? } */
+/** POST /admin/users/:id/billing/gift — { months: 1..24, reason, grantsBadge?, planId? } */
 const giftSubscription = async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id <= 0) return fail(res, 404, 'USER_NOT_FOUND', 'Utilisateur introuvable');
@@ -194,6 +194,14 @@ const giftSubscription = async (req, res) => {
   const months = Number(req.body?.months);
   if (!Number.isInteger(months) || months < 1 || months > 24) {
     return fail(res, 400, 'INVALID_GIFT', 'Durée offerte : de 1 à 24 mois');
+  }
+  // L'offre offerte (24/12/2026) ; absente, l'offre mise en avant.
+  let planId = null;
+  if (req.body?.planId !== undefined && req.body.planId !== null && req.body.planId !== '') {
+    planId = Number(req.body.planId);
+    if (!Number.isInteger(planId) || planId <= 0) {
+      return fail(res, 400, 'INVALID_GIFT', 'planId doit être l\'identifiant d\'une offre');
+    }
   }
   // Par défaut la coche est accordée ; l'admin peut la retirer à l'offre.
   let grantsBadge = true;
@@ -205,7 +213,7 @@ const giftSubscription = async (req, res) => {
   }
   try {
     const period = await grantGift({
-      alanyaID: id, months, reason: reason.value, adminId: req.user.alanyaID, grantsBadge,
+      alanyaID: id, months, reason: reason.value, adminId: req.user.alanyaID, grantsBadge, planId,
     });
     res.status(201).json({ gifted: period, ...(await userBillingPayload(id)) });
   } catch (err) {
