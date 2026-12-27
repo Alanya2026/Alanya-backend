@@ -1,4 +1,4 @@
-name: Déploiement Alanya237 (nouveau VPS)
+name: Déploiement backend (private.alanya.cloud)
 
 on:
   push:
@@ -62,6 +62,10 @@ jobs:
       - name: Déploiement via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
+          # Serveur backend private.alanya.cloud depuis la bascule du
+          # 27/12/2026 (secrets ALANYA_HOST, ALANYA_USER, ALANYA_PORT,
+          # ALANYA_SSH_KEY). www.alanya237.com y est relayé : le site public
+          # et les anciennes versions de l'app arrivent sur ce même backend.
           host: ${{ secrets.ALANYA_HOST }}
           username: ${{ secrets.ALANYA_USER }}
           key: ${{ secrets.ALANYA_SSH_KEY }}
@@ -81,3 +85,18 @@ jobs:
             git reset --hard origin/main
             npm install --omit=dev
             pm2 restart alanya-backend --update-env
+            # Le déploiement n'est réussi que si le backend répond à nouveau,
+            # MySQL et Redis compris (/health renvoie 503 sinon). Dépôt
+            # public : on n'affiche que l'état des dépendances, jamais le
+            # journal pm2, qui contient des données d'utilisateurs.
+            for i in $(seq 1 30); do
+              if curl -fs -m 5 -o /dev/null http://127.0.0.1:3000/health; then
+                echo "Backend en ligne après $i essai(s)"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Le backend ne répond pas après le redémarrage :"
+            curl -sS -m 5 http://127.0.0.1:3000/health || true
+            pm2 status || true
+            exit 1
