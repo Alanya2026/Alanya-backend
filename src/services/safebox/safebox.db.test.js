@@ -1073,9 +1073,14 @@ test('Reçus (28/12/2026, migration 133) : sous-dossiers conservés, garder en p
   const photo = await depot(rP.photos, 'Noce.jpg', 16);
   const seul = await svc.createShare(P, { conversationId: conv.insertId, fileId: photo.id });
   const gardee = await svc.saveShare(G, seul.shareId, { into: 'recus' });
-  assert.strictEqual(gardee.folderId, rG.recus);
+  assert.deepStrictEqual([gardee.folderId, gardee.folderRoot], [rG.recus, 'recus']);
   const [dansRecus] = (await svc.listFolder(G, rG.recus)).files;
   assert.deepStrictEqual([dansRecus.id, dansRecus.received.sender.name], [gardee.id, 'Paul-musique']);
+
+  // Rangé ailleurs, puis « Garder » une deuxième fois : le même fichier, là où il est.
+  await svc.updateFile(G, gardee.id, { folderId: rG.albums });
+  const encore = await svc.saveShare(G, seul.shareId, { into: 'recus' });
+  assert.deepStrictEqual([encore.id, encore.folderId, encore.folderRoot], [gardee.id, rG.albums, 'albums']);
 
   // Une photo jetée d'un dossier devenu de Musique revient dans Photos.
   await svc.updateFile(G, gardee.id, { folderId: garde.folder.id });

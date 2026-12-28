@@ -2560,7 +2560,10 @@ function createSafeboxService({
       return r.insertId;
     });
     if (Number(s.sender_id) !== Number(alanyaID)) await noterDestinataire(s.id, alanyaID);
-    return fileShape(await liveFile(db, alanyaID, id), storage);
+    const garde = await fileShape(await liveFile(db, alanyaID, id), storage);
+    // Où il est : déjà dans mon coffre, il est resté là où je l'avais rangé.
+    const [[ou]] = await db.query('SELECT root FROM safebox_folder WHERE id = ?', [garde.folderId]);
+    return { ...garde, folderRoot: ou?.root ?? null };
   }
 
   /**
