@@ -1083,6 +1083,26 @@ test('Reçus (28/12/2026, migration 133) : sous-dossiers conservés, garder en p
   await svc.updateFolder(G, garde.folder.id, { parentId: rG.musique });
   assert.strictEqual((await svc.restoreFile(G, gardee.id)).folderId, rG.photos);
 
+  // Une partie du dossier (grande liste en plusieurs cartes), puis « Envoyer
+  // ailleurs » : les sous-dossiers suivent dans les deux cas.
+  const chemins = async (id) => (await svc.shareItems(G, id)).items.map((i) => [i.name, i.path.join('/')]);
+  const l1 = (await svc.listFolder(P, live.id)).files.find((f) => f.name === 'L1.mp3');
+  const partie = await svc.createShare(P, {
+    conversationId: conv.insertId, folderId: tout.id, subfolders: true, fileIds: [l1.id, m1.id], title: 'Ma musique · 1/2',
+  });
+  const attendu = [['L1.mp3', 'Gospel/Live'], ['M1.mp3', 'Makossa']];
+  // « 1/2 » : la barre, interdite dans un nom, est remplacée par sa jumelle.
+  assert.deepStrictEqual([partie.name, partie.folderCount, await chemins(partie.shareId)], ['Ma musique · 1\u22152', 3, attendu]);
+  await refuse(svc.createShare(P, {
+    conversationId: conv.insertId, folderId: gospel.id, subfolders: true, fileIds: [m1.id] }), 'SAFEBOX_NOT_FOUND');
+  const ailleurs = await svc.createShare(P, {
+    conversationId: conv.insertId, fileIds: [l1.id, m1.id], title: 'Ma musique', again: partie.shareId });
+  assert.deepStrictEqual([ailleurs.folderCount, await chemins(ailleurs.shareId)], [3, attendu]);
+  // Le numéro d'un envoi d'un autre n'apprend rien : pas de sous-dossiers.
+  const aG = await svc.createShare(G, { conversationId: conv.insertId, again: partie.shareId, title: 'x',
+    fileIds: (await svc.listFolder(G, liste.folders[0].id)).files.map((f) => f.id) });
+  assert.strictEqual(aG.folderCount, 0);
+
   // L'envoi retiré, ce qui est gardé reste ; le partage supprimé, aussi.
   await svc.revokeShare(P, p.shareId);
   await pool.query('DELETE FROM safebox_share WHERE id = ?', [p.shareId]);

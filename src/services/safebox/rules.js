@@ -41,6 +41,13 @@ function normalizeName(raw, max) {
 }
 
 /**
+ * Titre d'un envoi. Il deviendra un nom de dossier chez qui le garde : la
+ * barre de « Kribi · 1/3 » (un grand dossier envoyé en plusieurs cartes)
+ * devient U+2215, identique à l'œil et permis dans un nom.
+ */
+const normalizeTitle = (raw, max) => normalizeName(typeof raw === 'string' ? raw.replace(/[/\\]/g, '\u2215') : raw, max);
+
+/**
  * Extension en minuscules, sans le point ; chaîne vide s'il n'y en a pas.
  * Un fichier caché (« .profil ») n'a pas d'extension. Une « extension » de
  * plus de 10 caractères ou hors [a-z0-9] n'en est pas une.
@@ -498,6 +505,7 @@ function fitsQuota({ usedBytes, quotaBytes, addBytes }) {
 
 module.exports = {
   normalizeName,
+  normalizeTitle,
   extensionOf,
   extensionsFrom,
   familyOf,

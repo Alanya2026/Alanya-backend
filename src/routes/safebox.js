@@ -280,7 +280,8 @@ router.get('/plans', auth, lecture, c.plans);
  *     description: >
  *       Un fichier fait un partage simple ; plusieurs fichiers (500 au plus) ou un album font un lot, une
  *       seule carte. `subfolders: true` (migration 133) : l'album part avec ses sous-dossiers, qui arrivent
- *       tels quels (`folderCount`). `noSave: true` : sans enregistrement (migration 128), choisi ici et jamais modifié.
+ *       tels quels (`folderCount`) ; avec `fileIds`, seulement ces fichiers-là. `again: shareId` avec `fileIds` :
+ *       renvoyer ailleurs un de mes envois, avec ses sous-dossiers. `noSave: true` : sans enregistrement (migration 128), choisi ici et jamais modifié.
  *       Rend `{ shareId, kind, name, family, plainBytes, count, families, meta, cover, noSave }` ;
  *       `cover` : mes fichiers des quatre premiers éléments. Le message de type 11 ne porte ensuite que
  *       `{ v: 1, share: shareId }` et les mini-images ; le serveur en réécrit le contenu

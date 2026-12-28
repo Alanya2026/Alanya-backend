@@ -1980,7 +1980,12 @@ function createSafeboxService({
     return r.length > 0;
   }
 
-  /** Les fichiers d'un nouveau partage : un album (`folderId`), plusieurs (`fileIds`) ou un seul (`fileId`). */
+  /**
+   * Les fichiers d'un nouveau partage : un album (`folderId`), plusieurs
+   * (`fileIds`) ou un seul (`fileId`). Avec `subfolders`, `fileIds` limite
+   * l'album à ces fichiers (une grande liste part en plusieurs cartes) ; avec
+   * `again`, ils gardent les sous-dossiers de cet envoi à moi.
+   */
   async function fichiersAPartager(alanyaID, body) {
     if (body.folderId != null) {
       const dossier = await liveFolder(db, alanyaID, body.folderId);
@@ -1994,11 +1999,15 @@ function createSafeboxService({
           [alanyaID, dossier.path, dossier.id],
         );
       }
+      const choisis = entier && body.fileIds != null ? R.shareFileIds(body.fileIds) : null;
       const [rows] = await db.query(
         `${FICHIER} WHERE f.folder_id IN (?) AND f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
+          ${choisis ? 'AND f.id IN (?)' : ''}
           ORDER BY f.id DESC LIMIT ${C.SHARE_MAX_ITEMS + 1}`,
-        [[dossier.id, ...dossiers.map((d) => d.id)], alanyaID],
+        [[dossier.id, ...dossiers.map((d) => d.id)], alanyaID, ...(choisis ? [choisis] : [])],
       );
+      // Un fichier déplacé ou jeté pendant l'envoi : on le dit, on n'envoie pas moins en silence.
+      if (choisis && rows.length !== choisis.length) throw introuvable();
       if (!rows.length) throw new SafeboxError('SAFEBOX_SHARE_INVALID', 400, 'Cet album est vide');
       if (rows.length > C.SHARE_MAX_ITEMS) {
         throw new SafeboxError('SAFEBOX_SHARE_TOO_MANY', 400, `${C.SHARE_MAX_ITEMS} fichiers au plus par partage`, {
@@ -2023,7 +2032,18 @@ function createSafeboxService({
       );
       if (rows.length !== ids.length) throw introuvable();
       const parId = new Map(rows.map((r) => [Number(r.id), r]));
-      return { fichiers: ids.map((id) => parId.get(id)), lot: ids.length > 1, titre: null };
+      const out = { fichiers: ids.map((id) => parId.get(id)), lot: ids.length > 1, titre: null };
+      const dejaEnvoye = R.parseId(body.again);
+      if (!dejaEnvoye || !out.lot || !(await avecRecus())) return out;
+      const [items] = await db.query(
+        `SELECT i.file_id, i.folder_path FROM safebox_share_item i JOIN safebox_share s ON s.id = i.share_id
+          WHERE s.id = ? AND s.sender_id = ? AND i.file_id IN (?)`,
+        [dejaEnvoye, alanyaID, ids],
+      );
+      const chemins = new Map(items.map((i) => [Number(i.file_id), R.folderPath(i.folder_path)]));
+      out.chemins = ids.map((id) => chemins.get(id) ?? []);
+      out.sousDossiers = new Set(out.chemins.flatMap((c) => c.map((_, i) => JSON.stringify(c.slice(0, i + 1))))).size;
+      return out;
     }
     return { fichiers: [await liveFile(db, alanyaID, body.fileId)], lot: false, titre: null };
   }
@@ -2067,7 +2087,7 @@ function createSafeboxService({
       };
     }
     const resume = R.batchSummary(fichiers);
-    const nom = body.title != null ? R.normalizeName(body.title, C.FILE_NAME_MAX) : (titre || fichiers[0].name);
+    const nom = body.title != null ? R.normalizeTitle(body.title, C.FILE_NAME_MAX) : (titre || fichiers[0].name);
     const shareId = await tx(async (conn) => {
       const [r] = await conn.query(
         `INSERT INTO safebox_share (file_id, kind, conversation_id, sender_id, name, mime, family, plain_bytes, item_count, families, no_save)
