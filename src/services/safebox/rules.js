@@ -8,6 +8,7 @@ const {
   FAMILIES,
   OPEN_ROOTS,
   MUSIC_ROOT,
+  RECEIVED_ROOT,
   DEFAULT_EXTENSIONS,
   BLOCK_BYTES,
   MAX_PREVIEW_BYTES,
@@ -82,14 +83,11 @@ function familyOf(ext, extensions) {
 
 /**
  * Vrai si un dossier de cette racine accepte un fichier de cette famille :
- * Albums et Partager acceptent tout, les quatre autres seulement la leur.
+ * Albums, Partager et Reçus acceptent tout, les autres seulement la leur.
  */
-/** Les racines qui n'acceptent que des fichiers audio : un dossier passe de l'une à l'autre. */
-const AUDIO_ROOTS = Object.freeze(['audios', MUSIC_ROOT]);
-
 function acceptsFamily(root, famille) {
   if (root === MUSIC_ROOT) return famille === 'audios';
-  return OPEN_ROOTS.includes(root) || root === famille;
+  return OPEN_ROOTS.includes(root) || root === RECEIVED_ROOT || root === famille;
 }
 
 /**
@@ -358,6 +356,49 @@ function validateNoteAudio(body) {
   return { size, plainSize, durationMs: Math.min(durationMs, NOTE_AUDIO_MAX_MS) };
 }
 
+/** Sous-dossiers d'un élément reçu, relus en base (JSON) : des noms, ou rien. */
+function folderPath(raw) {
+  let d = raw;
+  if (typeof d === 'string') {
+    try { d = JSON.parse(d); } catch { return []; }
+  }
+  return Array.isArray(d) ? d.filter((n) => typeof n === 'string' && n) : [];
+}
+
+/**
+ * Les fichiers d'un dossier et de ses sous-dossiers, dans l'ordre où ils
+ * s'affichent : ceux du dossier, puis chaque sous-dossier par nom. `dossiers`
+ * et `fichiers` viennent de la base ; `racine` est le dossier envoyé. Rend
+ * chaque fichier avec son chemin de sous-dossiers, et leur nombre.
+ */
+function filesByFolder(racine, dossiers, fichiers) {
+  const enfants = new Map();
+  for (const d of dossiers) {
+    const parent = Number(d.parent_id);
+    if (!enfants.has(parent)) enfants.set(parent, []);
+    enfants.get(parent).push(d);
+  }
+  const parDossier = new Map();
+  for (const f of fichiers) {
+    const id = Number(f.folder_id);
+    if (!parDossier.has(id)) parDossier.set(id, []);
+    parDossier.get(id).push(f);
+  }
+  const out = [];
+  const remplis = new Set();
+  const visiter = (id, chemin) => {
+    for (const f of parDossier.get(id) ?? []) out.push({ fichier: f, chemin });
+    // Un sous-dossier vide n'arrive pas ; celui qui en contient un plein, si.
+    if ((parDossier.get(id) ?? []).length) {
+      for (let i = 1; i <= chemin.length; i += 1) remplis.add(JSON.stringify(chemin.slice(0, i)));
+    }
+    const suite = (enfants.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+    for (const d of suite) visiter(Number(d.id), [...chemin, d.name]);
+  };
+  visiter(Number(racine), []);
+  return { elements: out, folderCount: remplis.size };
+}
+
 /**
  * Fichiers d'un partage en lot (lot 9) : identifiants distincts, dans l'ordre
  * reçu, de 1 à SHARE_MAX_ITEMS.
@@ -461,7 +502,6 @@ module.exports = {
   extensionsFrom,
   familyOf,
   acceptsFamily,
-  AUDIO_ROOTS,
   assertFamily,
   assertRename,
   validateSizes,
@@ -480,6 +520,8 @@ module.exports = {
   normalizeClientRef,
   fitsQuota,
   shareFileIds,
+  folderPath,
+  filesByFolder,
   batchSummary,
   normalizeFamilies,
   normalizeSourceFp,

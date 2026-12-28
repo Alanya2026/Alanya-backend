@@ -26,9 +26,16 @@ const OPEN_ROOTS = Object.freeze(['albums', 'partager']);
  * Audios garde les vocaux des discussions.
  */
 const MUSIC_ROOT = 'musique';
-const ROOTS = Object.freeze([...FAMILIES, MUSIC_ROOT, ...OPEN_ROOTS]);
+/**
+ * Reçus (28/12/2026, migration 133) : un 8e dossier, où arrive ce que l'on
+ * garde d'un envoi. Il accepte tout ; on range ensuite où l'on veut.
+ */
+const RECEIVED_ROOT = 'recus';
+const ROOTS = Object.freeze([...FAMILIES, MUSIC_ROOT, ...OPEN_ROOTS, RECEIVED_ROOT]);
+/** Les racines d'avant la migration 133, sans Reçus. */
+const ROOTS_SANS_RECUS = Object.freeze(ROOTS.filter((r) => r !== RECEIVED_ROOT));
 /** Les racines d'avant la migration 130, sans Musique. */
-const ROOTS_SANS_MUSIQUE = Object.freeze(ROOTS.filter((r) => r !== MUSIC_ROOT));
+const ROOTS_SANS_MUSIQUE = Object.freeze(ROOTS_SANS_RECUS.filter((r) => r !== MUSIC_ROOT));
 
 /**
  * Extensions acceptées par famille (décision du 15/10/2026 : la famille se
@@ -141,7 +148,9 @@ module.exports = {
   FAMILIES,
   OPEN_ROOTS,
   MUSIC_ROOT,
+  RECEIVED_ROOT,
   ROOTS,
+  ROOTS_SANS_RECUS,
   ROOTS_SANS_MUSIQUE,
   DEFAULT_EXTENSIONS,
   DEFAULT_SETTINGS,

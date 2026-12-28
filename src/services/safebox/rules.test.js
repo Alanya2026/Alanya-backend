@@ -291,4 +291,31 @@ test('empreinte de l\'original (lot 10) : 64 caractères hexadécimaux', () => {
   refuse(() => R.sourceFps(trop), 'SAFEBOX_INVALID_FINGERPRINT');
 });
 
+test('Reçus (28/12/2026) : tout y va', () => {
+  for (const f of ['photos', 'videos', 'audios', 'documents']) assert.strictEqual(R.acceptsFamily('recus', f), true);
+});
+
+test('chemin de sous-dossiers relu en base : des noms, ou rien', () => {
+  assert.deepStrictEqual(R.folderPath('["Gospel","Live"]'), ['Gospel', 'Live']);
+  assert.deepStrictEqual(R.folderPath(['Gospel']), ['Gospel'], 'déjà décodé par le pilote');
+  for (const v of [null, undefined, '', 'pas du JSON', '{}', [1, '', null]]) assert.deepStrictEqual(R.folderPath(v), []);
+});
+
+test("un dossier envoyé avec ses sous-dossiers : l'ordre affiché, les vides ne comptent pas", () => {
+  const dossiers = [
+    { id: 3, parent_id: 1, name: 'zouk' },
+    { id: 2, parent_id: 1, name: 'Étoiles' },
+    { id: 4, parent_id: 2, name: 'Live' },
+    { id: 5, parent_id: 1, name: 'Vide' },
+  ];
+  const fichiers = [
+    { id: 10, folder_id: 3 }, { id: 11, folder_id: 1 }, { id: 12, folder_id: 4 }, { id: 13, folder_id: 1 },
+  ];
+  const r = R.filesByFolder(1, dossiers, fichiers);
+  assert.deepStrictEqual(r.elements.map((e) => [e.fichier.id, e.chemin]), [
+    [11, []], [13, []], [12, ['Étoiles', 'Live']], [10, ['zouk']],
+  ]);
+  assert.strictEqual(r.folderCount, 3, 'Étoiles compte : il contient Live');
+});
+
 console.log(`safebox/rules : ${ok} tests passés`);

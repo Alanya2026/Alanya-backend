@@ -132,6 +132,7 @@ async function resolveSafeboxShareFields({
     mime: s.mime,
     family: s.family,
     ...(lot ? { kind: 'batch', count: Number(s.item_count), ...(familles ? { families: familles } : {}) } : {}),
+    ...(lot && Number(s.folder_count) > 0 ? { folders: Number(s.folder_count) } : {}),
     ...(meta ? { meta } : {}),
     ...(p.flou ? { b: p.flou } : {}),
     ...(lot && p.mosaique?.some(Boolean) ? { bs: p.mosaique } : {}),

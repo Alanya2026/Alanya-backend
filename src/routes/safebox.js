@@ -276,10 +276,11 @@ router.get('/plans', auth, lecture, c.plans);
  * @swagger
  * /api/safebox/shares:
  *   post:
- *     summary: "Partager dans une discussion dont je suis membre — { conversationId, fileId | fileIds + title | folderId, noSave? }"
+ *     summary: "Partager dans une discussion dont je suis membre — { conversationId, fileId | fileIds + title | folderId + subfolders?, noSave? }"
  *     description: >
  *       Un fichier fait un partage simple ; plusieurs fichiers (500 au plus) ou un album font un lot, une
- *       seule carte. `noSave: true` : sans enregistrement (migration 128), choisi ici et jamais modifié.
+ *       seule carte. `subfolders: true` (migration 133) : l'album part avec ses sous-dossiers, qui arrivent
+ *       tels quels (`folderCount`). `noSave: true` : sans enregistrement (migration 128), choisi ici et jamais modifié.
  *       Rend `{ shareId, kind, name, family, plainBytes, count, families, meta, cover, noSave }` ;
  *       `cover` : mes fichiers des quatre premiers éléments. Le message de type 11 ne porte ensuite que
  *       `{ v: 1, share: shareId }` et les mini-images ; le serveur en réécrit le contenu
@@ -292,7 +293,7 @@ router.get('/plans', auth, lecture, c.plans);
  *         description: SAFEBOX_SHARE_TOO_MANY (max joint), SAFEBOX_SHARE_INVALID
  * /api/safebox/shares/received:
  *   get:
- *     summary: "Onglet Reçus — ce qu'on m'a envoyé par le coffre, du plus récent au plus ancien (?cursor=)"
+ *     summary: "Onglet Reçus — ce qu'on m'a envoyé par le coffre, du plus récent au plus ancien (?cursor=, ?pending=1 : pas encore entièrement gardés)"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
@@ -307,7 +308,7 @@ router.get('/plans', auth, lecture, c.plans);
  *         description: SAFEBOX_NOT_FOUND — partage inconnu, ou plus membre de la discussion
  * /api/safebox/shares/{id}/items:
  *   get:
- *     summary: "Les éléments d'un lot avec aperçu et clé, par pages de 100 (?cursor=) ; un partage simple rend son fichier (élément 0)"
+ *     summary: "Les éléments d'un lot avec aperçu et clé, par pages de 100 (?cursor=), `path` : ses sous-dossiers ; un partage simple rend son fichier (élément 0)"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
@@ -326,7 +327,7 @@ router.get('/plans', auth, lecture, c.plans);
  *         description: "SAFEBOX_FILE_EGRESS_LIMIT, SAFEBOX_SENDER_EGRESS_LIMIT ou SAFEBOX_PERSONAL_EGRESS_LIMIT (limitBytes, retryAt, senderPlus)"
  * /api/safebox/shares/{id}/save:
  *   post:
- *     summary: "Garder dans mon coffre — { itemId?, folderId? } ; un lot entier devient un album ; aucune copie chez MEGA, compté dans mon espace"
+ *     summary: "Garder dans mon coffre — { itemId? | itemIds?, folderId?, into?: 'recus' } ; un lot devient un dossier de Reçus avec ses sous-dossiers (un album dans Albums sans `into`) ; aucune copie chez MEGA, compté dans mon espace"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []

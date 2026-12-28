@@ -62,7 +62,9 @@ exports.shareDownload = route('shareDownload', (s, req) => s.shareDownload(moi(r
 }));
 exports.saveShare = route('saveShare', (s, req) => s.saveShare(moi(req), req.params.id, req.body), 201);
 exports.plans = route('plans', (s, req) => s.plans(moi(req)));
-exports.receivedShares = route('receivedShares', (s, req) => s.receivedShares(moi(req), { cursor: req.query.cursor }));
+exports.receivedShares = route('receivedShares', (s, req) => s.receivedShares(moi(req), {
+  cursor: req.query.cursor, pending: req.query.pending === '1',
+}));
 exports.shareRecipients = route('shareRecipients', (s, req) => s.shareRecipients(moi(req), req.params.id));
 exports.revokeShare = route('revokeShare', (s, req) => s.revokeShare(moi(req), req.params.id));
 exports.backupCheck = route('backupCheck', (s, req) => s.backupCheck(moi(req), req.body));

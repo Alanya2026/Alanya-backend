@@ -140,20 +140,25 @@ function createSafeboxService({
   let sixDossiers = false;
   /**
    * Les racines de ce serveur : avec Musique une fois la migration 130
-   * appliquée, sans elle avant (l'ordre de déploiement est indifférent).
+   * appliquée, avec Reçus une fois la 133 (l'ordre de déploiement est
+   * indifférent). Seule la réponse complète est gardée : appliquer la
+   * migration suffit, sans redémarrer.
    */
-  let musique = null;
+  let racinesCompletes = false;
   async function racinesConnues() {
-    if (musique === null) {
-      const [[c]] = await db.query(
-        `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_folder' AND COLUMN_NAME = 'root'
-            AND COLUMN_TYPE LIKE '%''musique''%'`,
-      );
-      musique = Number(c.n) > 0;
-    }
-    return musique ? C.ROOTS : C.ROOTS_SANS_MUSIQUE;
+    if (racinesCompletes) return C.ROOTS;
+    const [[c]] = await db.query(
+      `SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_folder' AND COLUMN_NAME = 'root'`,
+    );
+    const type = String(c?.t ?? '');
+    racinesCompletes = type.includes(`'${C.RECEIVED_ROOT}'`);
+    if (racinesCompletes) return C.ROOTS;
+    return type.includes(`'${C.MUSIC_ROOT}'`) ? C.ROOTS_SANS_RECUS : C.ROOTS_SANS_MUSIQUE;
   }
+
+  /** La migration 133 (Reçus, sous-dossiers des envois) est-elle passée ? */
+  const avecRecus = async () => (await racinesConnues()).includes(C.RECEIVED_ROOT);
 
   async function assertSixDossiers() {
     if (sixDossiers) return;
@@ -576,6 +581,7 @@ function createSafeboxService({
     };
     if (f.sent !== undefined) out.sent = f.sent;
     if (f.alsoIn !== undefined) out.alsoIn = f.alsoIn;
+    if (f.received !== undefined) out.received = f.received;
     // Commentaire privé : seulement quand l'appelant l'a demandé pour le propriétaire.
     if (f.note !== undefined) out.note = f.note;
     if (f.wrapped_key) out.key = unwrapFileKey(f.wrapped_key, f.blob_id, env).toString('base64');
@@ -638,10 +644,61 @@ function createSafeboxService({
     };
   }
 
+  /** D'où vient ce que l'on a gardé : l'envoi, son expéditeur, sa date. */
+  async function originesDe(shareIds) {
+    const ids = [...new Set(shareIds.map(Number).filter(Boolean))];
+    const out = new Map();
+    if (!ids.length) return out;
+    const [rows] = await db.query(
+      `SELECT s.id, s.conversation_id, s.sender_id, s.created_at, u.nom, u.pseudo
+         FROM safebox_share s LEFT JOIN users u ON u.alanyaID = s.sender_id WHERE s.id IN (?)`,
+      [ids],
+    );
+    for (const s of rows) {
+      out.set(Number(s.id), {
+        shareId: Number(s.id),
+        conversationId: Number(s.conversation_id),
+        sender: { id: Number(s.sender_id), name: s.nom || s.pseudo || null },
+        sentAt: s.created_at,
+      });
+    }
+    return out;
+  }
+
+  /** Ce que contiennent ces dossiers, sous-dossiers compris (« 2 listes · 21 morceaux »). */
+  async function contenusDe(alanyaID, folderIds) {
+    const out = new Map(folderIds.map((id) => [Number(id), { folders: 0, files: 0, plainBytes: 0, families: {} }]));
+    const [dossiers] = await db.query(
+      `SELECT h.id, COUNT(*) AS n FROM safebox_folder h
+         JOIN safebox_folder d ON d.alanyaID = h.alanyaID AND d.path LIKE CONCAT(h.path, '%') AND d.id <> h.id
+        WHERE h.id IN (?) AND h.alanyaID = ? AND d.trashed_at IS NULL GROUP BY h.id`,
+      [folderIds, alanyaID],
+    );
+    for (const r of dossiers) out.get(Number(r.id)).folders = Number(r.n);
+    const [fichiers] = await db.query(
+      `SELECT h.id, f.family, COUNT(*) AS n, SUM(b.plain_bytes) AS octets FROM safebox_folder h
+         JOIN safebox_folder d ON d.alanyaID = h.alanyaID AND d.path LIKE CONCAT(h.path, '%')
+         JOIN safebox_file f ON f.folder_id = d.id
+         JOIN safebox_blob b ON b.id = f.blob_id
+        WHERE h.id IN (?) AND h.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
+        GROUP BY h.id, f.family`,
+      [folderIds, alanyaID],
+    );
+    for (const r of fichiers) {
+      const c = out.get(Number(r.id));
+      c.families[r.family] = Number(r.n);
+      c.files += Number(r.n);
+      c.plainBytes += Number(r.octets);
+    }
+    return out;
+  }
+
   /** `GET /api/safebox/folders/:id` — sous-dossiers, puis fichiers par pages. */
   async function listFolder(alanyaID, folderId, { cursor } = {}) {
     const storage = ready();
     const dossier = await liveFolder(db, alanyaID, folderId);
+    // La racine Reçus : du plus récent au plus ancien, avec qui l'a envoyé.
+    const recus = dossier.root === C.RECEIVED_ROOT && dossier.parent_id == null;
     const ids = dossier.path.split('/').filter(Boolean).map(Number);
     const [ascendance] = await db.query(
       'SELECT id, parent_id, root, name, depth, created_at, updated_at FROM safebox_folder WHERE alanyaID = ? AND id IN (?) ORDER BY depth',
@@ -651,11 +708,20 @@ function createSafeboxService({
     let sousDossiers = [];
     if (!apres) {
       const [rows] = await db.query(
-        `SELECT id, parent_id, root, name, depth, created_at, updated_at FROM safebox_folder
-          WHERE parent_id = ? AND alanyaID = ? AND trashed_at IS NULL ORDER BY name`,
+        `SELECT id, parent_id, root, name, depth, created_at, updated_at${recus ? ', share_id' : ''} FROM safebox_folder
+          WHERE parent_id = ? AND alanyaID = ? AND trashed_at IS NULL ORDER BY ${recus ? 'id DESC' : 'name'}`,
         [dossier.id, alanyaID],
       );
       sousDossiers = rows.map(folderShape);
+      if (recus && rows.length) {
+        const origines = await originesDe(rows.map((r) => r.share_id));
+        const contenus = await contenusDe(alanyaID, rows.map((r) => r.id));
+        sousDossiers = rows.map((r, i) => ({
+          ...sousDossiers[i],
+          received: origines.get(Number(r.share_id)) ?? null,
+          summary: contenus.get(Number(r.id)),
+        }));
+      }
     }
     const [fichiers] = await db.query(
       `${FICHIER}
@@ -664,6 +730,12 @@ function createSafeboxService({
         ORDER BY f.id DESC LIMIT ${C.PAGE_SIZE}`,
       apres ? [dossier.id, alanyaID, apres] : [dossier.id, alanyaID],
     );
+    if (recus && fichiers.length) {
+      const [rows] = await db.query('SELECT id, share_id FROM safebox_file WHERE id IN (?)', [fichiers.map((f) => f.id)]);
+      const origines = await originesDe(rows.map((r) => r.share_id));
+      const envoi = new Map(rows.map((r) => [Number(r.id), Number(r.share_id)]));
+      for (const f of fichiers) f.received = origines.get(envoi.get(Number(f.id))) ?? null;
+    }
     return {
       folder: folderShape(dossier),
       breadcrumbs: ascendance.map(folderShape),
@@ -715,14 +787,25 @@ function createSafeboxService({
   }
 
   /**
-   * Déplace un dossier et sa descendance sous `cible` (même famille, profondeur
-   * bornée). Audios et Musique n'acceptent que des fichiers audio : un dossier
-   * passe de l'un à l'autre (24/12/2026), toute sa descendance avec lui.
+   * Déplace un dossier et sa descendance sous `cible` (profondeur bornée).
+   * Un dossier va où l'on veut du moment que `cible` accepte tout ce qu'il
+   * contient (28/12/2026) : un dossier de chansons va de Reçus à Musique,
+   * Audios, Albums ou Partager, pas dans Photos. Un fichier jeté seul ne
+   * compte pas : il reviendra dans le dossier de son type (restoreFile).
    */
   async function moveFolder(conn, alanyaID, dossier, cible, settings) {
-    const entreAudios = R.AUDIO_ROOTS.includes(cible.root) && R.AUDIO_ROOTS.includes(dossier.root);
-    if (cible.root !== dossier.root && !entreAudios) {
-      throw new SafeboxError('SAFEBOX_WRONG_FAMILY', 400, 'Un dossier reste dans sa famille', { expectedRoot: dossier.root });
+    if (cible.root !== dossier.root) {
+      const [familles] = await conn.query(
+        `SELECT DISTINCT f.family FROM safebox_file f JOIN safebox_folder fo ON fo.id = f.folder_id
+          WHERE f.alanyaID = ? AND fo.path LIKE CONCAT(?, '%')
+            AND (f.trashed_at IS NULL OR f.trashed_by_folder IS NOT NULL)`,
+        [alanyaID, dossier.path],
+      );
+      const refusee = familles.find((x) => !R.acceptsFamily(cible.root, x.family));
+      if (refusee) {
+        throw new SafeboxError('SAFEBOX_WRONG_FAMILY', 400,
+          "Ce dossier contient des fichiers qui ne vont pas à cet endroit", { expectedRoot: refusee.family });
+      }
     }
     if (R.isWithin(cible.path, dossier.path)) {
       throw new SafeboxError('SAFEBOX_INVALID_MOVE', 400, 'Un dossier ne se range pas dans lui-même');
@@ -742,7 +825,7 @@ function createSafeboxService({
       throw e;
     }
     const nouveau = R.childPath(cible.path, dossier.id);
-    // `root` suit : un dossier d'Audios rangé dans Musique devient de Musique.
+    // `root` suit : un dossier de Reçus rangé dans Musique devient de Musique.
     await conn.query(
       `UPDATE safebox_folder SET path = CONCAT(?, SUBSTRING(path, ?)), depth = depth + ?, root = ?
         WHERE alanyaID = ? AND path LIKE CONCAT(?, '%')`,
@@ -949,7 +1032,8 @@ function createSafeboxService({
 
   /**
    * `POST /api/safebox/files/:id/restore` — dans son dossier, ou à la racine
-   * de ce dossier si lui-même est à la corbeille.
+   * de ce dossier si lui-même est à la corbeille ; dans le dossier de son type
+   * si le sien a été rangé, entre-temps, où il ne va pas.
    */
   async function restoreFile(alanyaID, fileId) {
     const storage = ready();
@@ -957,16 +1041,18 @@ function createSafeboxService({
     const id = R.parseId(fileId);
     if (!id) throw introuvable();
     const [[f]] = await db.query(
-      `SELECT f.id, f.blob_id, fo.root, fo.trashed_at AS dossier_corbeille
+      `SELECT f.id, f.blob_id, f.family, fo.root, fo.trashed_at AS dossier_corbeille
          FROM safebox_file f JOIN safebox_folder fo ON fo.id = f.folder_id
         WHERE f.id = ? AND f.alanyaID = ? AND f.trashed_at IS NOT NULL AND f.trashed_by_folder IS NULL`,
       [id, alanyaID],
     );
     if (!f) throw introuvable();
-    const versRacine = f.dossier_corbeille ? ', folder_id = ?' : '';
+    const accepte = R.acceptsFamily(f.root, f.family);
+    const ailleurs = f.dossier_corbeille || !accepte ? racines[accepte ? f.root : f.family].id : null;
+    const versRacine = ailleurs ? ', folder_id = ?' : '';
     await db.query(
       `UPDATE safebox_file SET trashed_at = NULL${versRacine} WHERE id = ? AND alanyaID = ?`,
-      f.dossier_corbeille ? [racines[f.root].id, id, alanyaID] : [id, alanyaID],
+      ailleurs ? [ailleurs, id, alanyaID] : [id, alanyaID],
     );
     await oublierSuppression(db, alanyaID, [f.blob_id]);
     await relogerNotes(db, alanyaID, [f.blob_id]);
@@ -1898,10 +1984,20 @@ function createSafeboxService({
   async function fichiersAPartager(alanyaID, body) {
     if (body.folderId != null) {
       const dossier = await liveFolder(db, alanyaID, body.folderId);
+      // Avec ses sous-dossiers (28/12/2026), quand l'application le demande.
+      const entier = body.subfolders === true && await avecRecus();
+      let dossiers = [];
+      if (entier) {
+        [dossiers] = await db.query(
+          `SELECT id, parent_id, name FROM safebox_folder
+            WHERE alanyaID = ? AND path LIKE CONCAT(?, '%') AND id <> ? AND trashed_at IS NULL`,
+          [alanyaID, dossier.path, dossier.id],
+        );
+      }
       const [rows] = await db.query(
-        `${FICHIER} WHERE f.folder_id = ? AND f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
+        `${FICHIER} WHERE f.folder_id IN (?) AND f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
           ORDER BY f.id DESC LIMIT ${C.SHARE_MAX_ITEMS + 1}`,
-        [dossier.id, alanyaID],
+        [[dossier.id, ...dossiers.map((d) => d.id)], alanyaID],
       );
       if (!rows.length) throw new SafeboxError('SAFEBOX_SHARE_INVALID', 400, 'Cet album est vide');
       if (rows.length > C.SHARE_MAX_ITEMS) {
@@ -1909,7 +2005,15 @@ function createSafeboxService({
           max: C.SHARE_MAX_ITEMS,
         });
       }
-      return { fichiers: rows, lot: true, titre: dossier.name };
+      if (!entier) return { fichiers: rows, lot: true, titre: dossier.name };
+      const { elements, folderCount } = R.filesByFolder(dossier.id, dossiers, rows);
+      return {
+        fichiers: elements.map((e) => e.fichier),
+        chemins: elements.map((e) => e.chemin),
+        sousDossiers: folderCount,
+        lot: true,
+        titre: dossier.name,
+      };
     }
     if (body.fileIds != null) {
       const ids = R.shareFileIds(body.fileIds);
@@ -1927,7 +2031,8 @@ function createSafeboxService({
   /**
    * `POST /api/safebox/shares` — partager dans une discussion dont je suis
    * membre : un fichier (`fileId`), plusieurs (`fileIds`, avec un `title`) ou
-   * un album (`folderId` : ses fichiers, sans les sous-dossiers). Un seul
+   * un album (`folderId` : ses fichiers ; avec `subfolders`, ses
+   * sous-dossiers aussi, qui arrivent tels quels). Un seul
    * fichier fait un partage simple, que les anciennes applications lisent.
    * `cover` : mes fichiers des quatre premiers éléments, d'où l'application
    * tire les mini-images floues du message.
@@ -1936,7 +2041,7 @@ function createSafeboxService({
     ready();
     const conv = R.parseId(body.conversationId);
     if (!conv) throw introuvable();
-    const { fichiers, lot, titre } = await fichiersAPartager(alanyaID, body);
+    const { fichiers, lot, titre, chemins = null, sousDossiers = 0 } = await fichiersAPartager(alanyaID, body);
     if (!(await estMembre(db, conv, alanyaID))) throw introuvable();
     // « Empêcher l'enregistrement » (22/12/2026) : choisi ici, jamais modifié.
     const noSave = body.noSave === true;
@@ -1973,6 +2078,22 @@ function createSafeboxService({
         'INSERT INTO safebox_share_item (share_id, position, file_id, name, mime, family, plain_bytes) VALUES ?',
         [fichiers.map((f, i) => [r.insertId, i, f.id, f.name, f.mime, f.family, Number(f.plain_bytes)])],
       );
+      if (sousDossiers) {
+        await conn.query('UPDATE safebox_share SET folder_count = ? WHERE id = ?', [sousDossiers, r.insertId]);
+        const parChemin = new Map();
+        chemins.forEach((c, i) => {
+          if (!c.length) return;
+          const k = JSON.stringify(c);
+          if (!parChemin.has(k)) parChemin.set(k, []);
+          parChemin.get(k).push(i);
+        });
+        for (const [k, positions] of parChemin) {
+          await conn.query(
+            'UPDATE safebox_share_item SET folder_path = CAST(? AS JSON) WHERE share_id = ? AND position IN (?)',
+            [k, r.insertId, positions],
+          );
+        }
+      }
       return r.insertId;
     });
     return {
@@ -1984,6 +2105,7 @@ function createSafeboxService({
       plainBytes: resume.plainBytes,
       count: resume.count,
       families: resume.families,
+      folderCount: sousDossiers,
       meta: null,
       cover: fichiers.slice(0, 4).map((f) => Number(f.id)),
       noSave,
@@ -2078,6 +2200,7 @@ function createSafeboxService({
     plainBytes: Number(s.plain_bytes),
     count: estLot(s) ? Number(s.item_count) : 1,
     families: estLot(s) ? R.normalizeFamilies(s.families) : null,
+    folderCount: Number(s.folder_count || 0),
     createdAt: s.created_at,
     available: Boolean(disponible),
     // Retiré par l'expéditeur (« Retirer le partage », lot 9) ou par la
@@ -2105,6 +2228,8 @@ function createSafeboxService({
       family: item.family,
       plainBytes: Number(item.plain_bytes),
       available: Boolean(f),
+      // Sous-dossiers de l'envoi : ["Gospel"] ; vide, directement dedans.
+      path: R.folderPath(item.folder_path),
     };
     if (!f) return out;
     const d = details.get(Number(f.blob_id));
@@ -2229,7 +2354,10 @@ function createSafeboxService({
       if (expediteur) extra.fileIds = dispo.map((e) => Number(e.fichier.id));
       extra.cover = await elementsShape(storage, alanyaID, dispo.slice(0, 4));
       if (dispo.length) {
-        extra.savedCount = (await mesContenus(alanyaID, dispo.map((e) => e.fichier.blob_id))).size;
+        // Par élément : une chanson présente dans deux listes compte deux fois
+        // des deux côtés.
+        const miens = await mesContenus(alanyaID, dispo.map((e) => e.fichier.blob_id));
+        extra.savedCount = dispo.filter((e) => miens.has(Number(e.fichier.blob_id))).length;
       }
       return shareShape(s, dispo.length > 0, extra);
     }
@@ -2360,7 +2488,9 @@ function createSafeboxService({
    * `POST /api/safebox/shares/:id/save` — garder dans mon coffre. Rien n'est
    * copié chez MEGA : mon fichier désigne les mêmes blocs. Il compte pourtant
    * dans mon espace, et survit au retrait par l'expéditeur. Pour un lot :
-   * l'élément `itemId`, ou, sans lui, le lot entier en album.
+   * l'élément `itemId`, ou, sans lui, le lot entier (ou ses `itemIds`) en
+   * dossier. `into: 'recus'` (28/12/2026) : dans Reçus ; une application plus
+   * ancienne ne le demande pas, et range selon le type ou dans Albums.
    */
   async function saveShare(alanyaID, shareId, body = {}) {
     const storage = ready();
@@ -2372,7 +2502,7 @@ function createSafeboxService({
     if (Number(s.no_save || 0) && Number(s.sender_id) !== Number(alanyaID)) {
       throw new SafeboxError('SAFEBOX_SHARE_NO_SAVE', 403, "L'expéditeur a empêché l'enregistrement de ce partage");
     }
-    if (estLot(s) && body.itemId == null) return garderLeLot(alanyaID, s, settings);
+    if (estLot(s) && body.itemId == null) return garderLeLot(alanyaID, s, settings, body);
     const cible = estLot(s) ? await elementDuLot(s, body.itemId) : fichier;
     if (!cible) throw retire();
     const quotaBytes = await quotaFor(alanyaID, settings);
@@ -2384,7 +2514,8 @@ function createSafeboxService({
         [alanyaID, cible.blob_id],
       );
       if (deja) return Number(deja.id);
-      const dossier = await liveFolder(conn, alanyaID, body.folderId ?? racines[cible.family].id);
+      const recus = body.into === C.RECEIVED_ROOT && body.folderId == null ? racines[C.RECEIVED_ROOT] : null;
+      const dossier = await liveFolder(conn, alanyaID, body.folderId ?? (recus ?? racines[cible.family]).id);
       if (!R.acceptsFamily(dossier.root, cible.family)) {
         throw new SafeboxError('SAFEBOX_WRONG_FAMILY', 400, "Ce dossier n'accepte pas ce type de fichier", { expectedRoot: cible.family });
       }
@@ -2405,6 +2536,7 @@ function createSafeboxService({
         [alanyaID, dossier.id, cible.blob_id, cible.name, cible.ext, cible.mime, cible.family,
           cible.original_bytes, Number(cible.compressed)],
       );
+      if (recus) await conn.query('UPDATE safebox_file SET share_id = ? WHERE id = ?', [s.id, r.insertId]);
       return r.insertId;
     });
     if (Number(s.sender_id) !== Number(alanyaID)) await noterDestinataire(s.id, alanyaID);
@@ -2412,63 +2544,131 @@ function createSafeboxService({
   }
 
   /**
-   * Un lot gardé devient un album dans mes Albums, au nom du lot (« Kribi
-   * 2026 (2) » si le nom est pris), avec chaque élément encore disponible.
-   * L'espace ne compte que les contenus que je n'avais pas déjà.
+   * Un lot gardé devient un dossier au nom du lot, avec chaque élément encore
+   * disponible (ou seulement `itemIds`), dans ses sous-dossiers et dans
+   * l'ordre de l'expéditeur. L'espace ne compte que les contenus que je
+   * n'avais pas déjà.
+   *
+   * Dans Reçus (`into`), garder la suite du même envoi complète le dossier
+   * déjà gardé, où qu'il soit rangé. Sans `into`, un album dans Albums,
+   * « Kribi 2026 (2) » si le nom est pris.
    */
-  async function garderLeLot(alanyaID, s, settings) {
-    const elements = (await elementsDu(s)).filter((e) => e.fichier);
+  async function garderLeLot(alanyaID, s, settings, body = {}) {
+    let elements = (await elementsDu(s)).filter((e) => e.fichier);
     if (!elements.length) throw retire();
+    if (body.itemIds != null) {
+      const voulus = new Set(R.shareFileIds(body.itemIds));
+      elements = elements.filter((e) => voulus.has(Number(e.item.id)));
+      if (!elements.length) throw introuvable();
+    }
     const quotaBytes = await quotaFor(alanyaID, settings);
     const racines = await ensureAccount(alanyaID);
-    const { albumId, ajoutes } = await tx(async (conn) => {
+    const recus = body.into === C.RECEIVED_ROOT ? racines[C.RECEIVED_ROOT] : null;
+    const { dossierId, ajoutes } = await tx(async (conn) => {
       await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
-      const parent = await liveFolder(conn, alanyaID, racines.albums.id);
       const [[n]] = await conn.query(
         'SELECT COUNT(*) AS n FROM safebox_folder WHERE alanyaID = ? AND parent_id IS NOT NULL',
         [alanyaID],
       );
-      if (Number(n.n) >= settings.maxFolders) {
-        throw new SafeboxError('SAFEBOX_FOLDER_LIMIT', 409, 'Trop de dossiers', { maxFolders: settings.maxFolders });
+      let nbDossiers = Number(n.n);
+      const creer = async (parent, nom) => {
+        if (nbDossiers >= settings.maxFolders) {
+          throw new SafeboxError('SAFEBOX_FOLDER_LIMIT', 409, 'Trop de dossiers', { maxFolders: settings.maxFolders });
+        }
+        nbDossiers += 1;
+        const [r] = await conn.query(
+          'INSERT INTO safebox_folder (alanyaID, parent_id, root, name, depth) VALUES (?, ?, ?, ?, ?)',
+          [alanyaID, parent.id, parent.root, nom, Number(parent.depth) + 1],
+        );
+        const path = R.childPath(parent.path, r.insertId);
+        await conn.query('UPDATE safebox_folder SET path = ? WHERE id = ?', [path, r.insertId]);
+        return { id: Number(r.insertId), root: parent.root, path, depth: Number(parent.depth) + 1 };
+      };
+
+      let dossier = null;
+      if (recus) {
+        const [deja] = await conn.query(
+          `SELECT id, root, path, depth FROM safebox_folder
+            WHERE alanyaID = ? AND share_id = ? AND trashed_at IS NULL ORDER BY id`,
+          [alanyaID, s.id],
+        );
+        dossier = deja.find((d) => elements.every((e) => R.acceptsFamily(d.root, e.fichier.family))) ?? null;
       }
-      const base = R.normalizeName([...s.name].slice(0, C.FOLDER_NAME_MAX).join(''), C.FOLDER_NAME_MAX);
-      const nom = R.freeName(base, await siblingNames(conn, parent.id), C.FOLDER_NAME_MAX);
-      const [r] = await conn.query(
-        'INSERT INTO safebox_folder (alanyaID, parent_id, root, name, depth) VALUES (?, ?, ?, ?, ?)',
-        [alanyaID, parent.id, parent.root, nom, Number(parent.depth) + 1],
-      );
-      await conn.query('UPDATE safebox_folder SET path = ? WHERE id = ?', [R.childPath(parent.path, r.insertId), r.insertId]);
+      if (!dossier) {
+        const parent = await liveFolder(conn, alanyaID, (recus ?? racines.albums).id);
+        const base = R.normalizeName([...s.name].slice(0, C.FOLDER_NAME_MAX).join(''), C.FOLDER_NAME_MAX);
+        dossier = await creer(parent, R.freeName(base, await siblingNames(conn, parent.id), C.FOLDER_NAME_MAX));
+        if (recus) await conn.query('UPDATE safebox_folder SET share_id = ? WHERE id = ?', [s.id, dossier.id]);
+      }
+
+      // Les sous-dossiers, créés au besoin. Trop profond : le dernier niveau permis.
+      const places = new Map([['[]', dossier]]);
+      const dossierPour = async (chemin) => {
+        const cleChemin = JSON.stringify(chemin);
+        if (places.has(cleChemin)) return places.get(cleChemin);
+        const parent = await dossierPour(chemin.slice(0, -1));
+        const nom = chemin[chemin.length - 1];
+        const [[existe]] = await conn.query(
+          'SELECT id, root, path, depth FROM safebox_folder WHERE parent_id = ? AND name = ? AND trashed_at IS NULL LIMIT 1',
+          [parent.id, nom],
+        );
+        const d = existe ?? await creer(parent, nom);
+        places.set(cleChemin, d);
+        return d;
+      };
+      const niveaux = Math.max(0, settings.maxDepth - Number(dossier.depth));
+
       // Verrou des blobs : voir saveShare.
       const blobs = [...new Set(elements.map((e) => Number(e.fichier.blob_id)))];
       const [etats] = await conn.query('SELECT id, status FROM safebox_blob WHERE id IN (?) FOR UPDATE', [blobs]);
       const prets = new Set(etats.filter((b) => b.status === 'ready').map((b) => Number(b.id)));
+      if (!prets.size) throw retire();
       const { usedBytes: avant } = await usageOf(conn, alanyaID);
-      const vus = new Set();
-      for (const { fichier: f } of elements) {
+      const presents = new Set();
+      if (recus) {
+        const [la] = await conn.query(
+          `SELECT f.folder_id, f.blob_id FROM safebox_file f JOIN safebox_folder d ON d.id = f.folder_id
+            WHERE f.alanyaID = ? AND d.path LIKE CONCAT(?, '%') AND f.trashed_at IS NULL`,
+          [alanyaID, dossier.path],
+        );
+        for (const f of la) presents.add(`${Number(f.folder_id)}|${Number(f.blob_id)}`);
+      }
+      // D'abord les sous-dossiers, dans l'ordre ; puis les fichiers, du dernier
+      // au premier : un dossier montre le plus récent en tête, l'ordre de
+      // l'expéditeur est donc gardé.
+      const ranges = [];
+      for (const { item, fichier: f } of elements) {
+        if (!prets.has(Number(f.blob_id))) continue;
+        ranges.push({ f, d: await dossierPour(R.folderPath(item.folder_path).slice(0, niveaux)) });
+      }
+      let nb = 0;
+      for (const { f, d } of ranges.reverse()) {
         const blob = Number(f.blob_id);
-        if (!prets.has(blob) || vus.has(blob)) continue;
-        vus.add(blob);
+        // Un même contenu une fois par dossier : une chanson peut être dans deux listes.
+        const k = `${Number(d.id)}|${blob}`;
+        if (presents.has(k)) continue;
+        presents.add(k);
+        nb += 1;
         await conn.query(
           `INSERT INTO safebox_file (alanyaID, folder_id, blob_id, name, ext, mime, family, original_bytes, compressed)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [alanyaID, r.insertId, blob, f.name, f.ext, f.mime, f.family, f.original_bytes, Number(f.compressed)],
+          [alanyaID, d.id, blob, f.name, f.ext, f.mime, f.family, f.original_bytes, Number(f.compressed)],
         );
       }
-      if (!vus.size) throw retire();
       const { usedBytes: apres } = await usageOf(conn, alanyaID);
       if (!R.fitsQuota({ usedBytes: avant, quotaBytes, addBytes: apres - avant })) {
         throw new SafeboxError('SAFEBOX_QUOTA_EXCEEDED', 409, 'Espace du coffre insuffisant', {
           usedBytes: avant, quotaBytes, neededBytes: apres - avant,
         });
       }
-      return { albumId: r.insertId, ajoutes: vus.size };
+      return { dossierId: dossier.id, ajoutes: nb };
     });
     if (Number(s.sender_id) !== Number(alanyaID)) await noterDestinataire(s.id, alanyaID);
-    const [[album]] = await db.query(
+    const [[garde]] = await db.query(
       'SELECT id, parent_id, root, name, depth, created_at, updated_at FROM safebox_folder WHERE id = ?',
-      [albumId],
+      [dossierId],
     );
-    return { folder: folderShape(album), files: ajoutes };
+    return { folder: folderShape(garde), files: ajoutes };
   }
 
   /**
@@ -2477,8 +2677,45 @@ function createSafeboxService({
    * membre aujourd'hui), du plus récent au plus ancien. Chaque partage vient
    * avec son expéditeur, l'aperçu de son premier élément disponible, et ce
    * que j'en ai fait (téléchargé, gardé).
+   *
+   * `pending` (28/12/2026) : « Pas encore gardés » — seulement ce qui est
+   * encore disponible et pas entièrement dans mon coffre. Un envoi sans
+   * enregistrement y reste : il ne se garde pas.
    */
-  async function receivedShares(alanyaID, { cursor } = {}) {
+  async function receivedShares(alanyaID, { cursor, pending = false } = {}) {
+    if (!pending) return pageDeRecus(alanyaID, cursor);
+    const shares = [];
+    let suite = cursor;
+    // Une page peut être toute gardée : on continue, sans tout parcourir.
+    for (let i = 0; i < 6; i += 1) {
+      const page = await pageDeRecus(alanyaID, suite);
+      shares.push(...page.shares.filter((s) => s.available && !(s.availableCount > 0 && s.savedCount >= s.availableCount)));
+      suite = page.nextCursor;
+      if (!suite || shares.length >= C.RECEIVED_PAGE_SIZE / 2) break;
+    }
+    return { shares, nextCursor: suite ?? null };
+  }
+
+  /** Pour chaque lot reçu : ses contenus encore disponibles, et ceux que j'ai déjà. */
+  async function gardesDesLots(alanyaID, shares) {
+    const ids = shares.filter((s) => estLot(s) && !s.revoked_at).map((s) => s.id);
+    const out = new Map();
+    if (!ids.length) return out;
+    const [rows] = await db.query(
+      `SELECT i.share_id, COUNT(DISTINCT f.blob_id) AS dispo, COUNT(DISTINCT m.blob_id) AS gardes
+         FROM safebox_share_item i
+         JOIN safebox_share s ON s.id = i.share_id
+         JOIN safebox_file f ON f.id = i.file_id AND f.alanyaID = s.sender_id AND f.trashed_at IS NULL
+         JOIN safebox_blob b ON b.id = f.blob_id AND b.status = 'ready'
+         LEFT JOIN safebox_file m ON m.blob_id = f.blob_id AND m.alanyaID = ? AND m.trashed_at IS NULL
+        WHERE i.share_id IN (?) GROUP BY i.share_id`,
+      [alanyaID, ids],
+    );
+    for (const r of rows) out.set(Number(r.share_id), { availableCount: Number(r.dispo), savedCount: Number(r.gardes) });
+    return out;
+  }
+
+  async function pageDeRecus(alanyaID, cursor) {
     const storage = ready();
     const avant = R.parseId(cursor);
     const [rows] = await db.query(
@@ -2502,6 +2739,7 @@ function createSafeboxService({
         if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
       }
     }
+    const gardes = await gardesDesLots(alanyaID, rows);
     const shares = [];
     for (const s of rows) {
       let premier = null;
@@ -2528,12 +2766,15 @@ function createSafeboxService({
         receivedAt: recus.get(Number(s.id)) ?? null,
         cover: null,
         savedFileId: null,
+        ...gardes.get(Number(s.id)),
       };
       if (premier) {
         const element = { item: { id: 0, position: 0, name: premier.name, mime: premier.mime, family: premier.family, plain_bytes: premier.plain_bytes }, fichier: premier };
         [extra.cover] = await elementsShape(storage, alanyaID, [element]);
         if (!estLot(s)) {
           extra.savedFileId = extra.cover.savedFileId;
+          extra.availableCount = 1;
+          extra.savedCount = extra.savedFileId ? 1 : 0;
           extra.quality = extra.cover.quality;
           extra.meta = extra.cover.meta;
         }
