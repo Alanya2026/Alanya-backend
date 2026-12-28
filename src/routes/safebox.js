@@ -90,6 +90,17 @@ router.get('/', auth, lecture, c.overview);
  *         description: Le dossier créé
  *       409:
  *         description: SAFEBOX_NAME_TAKEN, SAFEBOX_TOO_DEEP ou SAFEBOX_FOLDER_LIMIT
+ * /api/safebox/folders/{id}/all:
+ *   get:
+ *     summary: "Les fichiers d'un dossier et de ses sous-dossiers, dans l'ordre (500 par page)"
+ *     tags: [Safebox]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ files, nextCursor }"
+ *       404:
+ *         description: SAFEBOX_NOT_FOUND
  * /api/safebox/folders/{id}/files:
  *   post:
  *     summary: "Ajouter des fichiers du coffre à un album, sans copie — { fileIds: [...] } (100 au plus)"
@@ -104,6 +115,7 @@ router.get('/', auth, lecture, c.overview);
  */
 router.get('/albums/recent', auth, verrou, lecture, c.recentAlbums);
 router.get('/folders/:id', auth, verrou, lecture, c.listFolder);
+router.get('/folders/:id/all', auth, verrou, lecture, c.listFolderFiles);
 router.post('/folders', auth, verrou, ecriture, c.createFolder);
 router.patch('/folders/:id', auth, verrou, ecriture, c.updateFolder);
 router.delete('/folders/:id', auth, verrou, ecriture, c.trashFolder);

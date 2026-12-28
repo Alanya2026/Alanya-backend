@@ -20,7 +20,7 @@
  *     CREATE TABLE scheduler_leases (name VARCHAR(64) PRIMARY KEY);
  *     CREATE TABLE conversation (conversID BIGINT AUTO_INCREMENT PRIMARY KEY);
  *     CREATE TABLE conv_participants (conversID BIGINT, alanyaID INT, PRIMARY KEY (conversID, alanyaID));"
- *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique 131_grille_offres 132_safebox_musique_offerte 133_safebox_recus; do
+ *   for m in 101_safebox 102_safebox_partage 104_safebox_apercu_destinataires 106_safebox_perdus 107_safebox_commentaires 108_safebox_six_dossiers 109_safebox_partage_lots 111_safebox_sauvegarde_auto 118_safebox_budget_sortie 119_safebox_budget_personnel 121_safebox_fournisseurs 122_safebox_reservation_unique 123_safebox_quota_mensuel 124_safebox_pin 125_safebox_pin_aide 128_safebox_partage_sans_enregistrement 130_safebox_musique 131_grille_offres 132_safebox_musique_offerte 133_safebox_recus 134_safebox_ordre; do
  *     mysql --no-defaults -h127.0.0.1 -P33071 -uroot -pjetable talky_test < migrations/$m.sql; done
  *   DB_HOST=127.0.0.1 DB_PORT=33071 DB_USER=root DB_PASSWORD=jetable \
  *     DB_NAME=talky_test npm run test:safebox:db
@@ -987,6 +987,50 @@ test('lot 9 : retirer le partage, fichier supprimé dans un lot, modération d\'
   assert.strictEqual((await svc.usageOf(lot9.Mx)).usedBytes, 0, 'les copies gardées partent aussi');
 });
 
+test('une liste gardée en plusieurs fois reste dans l\'ordre de l\'expéditeur (migration 134)', async () => {
+  const [[c134]] = await pool.query(
+    `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_file' AND COLUMN_NAME = 'sort_key'`);
+  const avec134 = Number(c134.n) > 0;
+  const P = await compte('Paul-ordre');
+  const G = await compte('Awa-ordre');
+  const [conv] = await pool.query('INSERT INTO conversation () VALUES ()');
+  await pool.query('INSERT INTO conv_participants (conversID, alanyaID) VALUES ?', [[[conv.insertId, P], [conv.insertId, G]]]);
+  const musique = async (qui) => (await svc.overview(qui)).roots.find((r) => r.root === 'musique').id;
+  const depot = async (qui, dossier, nom, taille) => {
+    const r = await svc.reserveUpload(qui, { folderId: dossier, name: nom, size: taille, plainSize: taille, cipherFormat: 'SBX1' });
+    deposer(r);
+    return svc.completeUpload(qui, r.fileId, { key: cle.toString('base64') });
+  };
+  const noms = async (id) => (await svc.listFolder(G, id)).files.map((f) => f.name);
+
+  const liste = await svc.createFolder(P, { parentId: await musique(P), name: 'Louanges' });
+  for (const [i, n] of ['S5', 'S4', 'S3', 'S2', 'S1'].entries()) await depot(P, liste.id, `${n}.mp3`, 40 + i);
+  const envoi = await svc.createShare(P, { conversationId: conv.insertId, folderId: liste.id, subfolders: true });
+  const { items } = await svc.shareItems(G, envoi.shareId);
+  assert.deepStrictEqual(items.map((i) => i.name), ['S1.mp3', 'S2.mp3', 'S3.mp3', 'S4.mp3', 'S5.mp3']);
+  const garder = (i) => svc.saveShare(G, envoi.shareId, { into: 'recus', itemIds: [items[i].id] });
+
+  // La 2e, puis un morceau à moi, puis la 4e, puis le reste.
+  const id = (await garder(1)).folder.id;
+  const mien = await depot(G, await musique(G), 'Le mien.mp3', 50);
+  await svc.updateFile(G, mien.id, { folderId: id });
+  await garder(3);
+  assert.deepStrictEqual(await noms(id), avec134
+    ? ['S2.mp3', 'Le mien.mp3', 'S4.mp3'] : ['S4.mp3', 'Le mien.mp3', 'S2.mp3']);
+  await svc.saveShare(G, envoi.shareId, { into: 'recus' });
+  const vus = await noms(id);
+  assert.strictEqual(vus.length, 6);
+  if (!avec134) return;
+  assert.deepStrictEqual(vus.filter((n) => n.startsWith('S')), items.map((i) => i.name));
+  const [[cles]] = await pool.query('SELECT COUNT(*) AS n, COUNT(DISTINCT COALESCE(sort_key, id)) AS d FROM safebox_file');
+  assert.strictEqual(Number(cles.n), Number(cles.d), 'une clé, un fichier');
+  assert.deepStrictEqual((await svc.listFolderFiles(G, id)).files.map((f) => f.name), vus);
+  // Envoyé à son tour : le même ordre.
+  const renvoi = await svc.createShare(G, { conversationId: conv.insertId, folderId: id, subfolders: true });
+  assert.deepStrictEqual((await svc.shareItems(P, renvoi.shareId)).items.map((i) => i.name), vus);
+});
+
 test('Reçus (28/12/2026, migration 133) : sous-dossiers conservés, garder en partie, ranger ailleurs', async () => {
   const P = await compte('Paul-musique');
   const G = await compte('Awa');
@@ -1064,6 +1108,13 @@ test('Reçus (28/12/2026, migration 133) : sous-dossiers conservés, garder en p
   assert.deepStrictEqual(await enAttente(), [], 'tout est gardé, l\'autre envoi aussi : même contenu');
   assert.strictEqual((await svc.usageOf(G)).usedBytes, 11 + 12 + 13 + 14 + 15, 'la chanson en double compte une fois');
   assert.strictEqual((await svc.saveShare(G, p.shareId, { into: 'recus' })).files, 0, 'rejouable');
+
+  // Tout le dossier en une demande, dans l'ordre où on le voit.
+  const enUneFois = await svc.listFolderFiles(G, garde.folder.id);
+  assert.deepStrictEqual(enUneFois.files.map((f) => f.name), items.map((i) => i.name));
+  assert.strictEqual(enUneFois.nextCursor, null);
+  assert.deepStrictEqual((await svc.listFolderFiles(G, garde.folder.id, { cursor: '4' })).files.map((f) => f.name), ['L1.mp3', 'M1.mp3']);
+  await refuse(svc.listFolderFiles(P, garde.folder.id), 'SAFEBOX_NOT_FOUND');
 
   // Un dossier de chansons ne va pas dans Photos ; il revient dans Reçus.
   await refuse(svc.updateFolder(G, garde.folder.id, { parentId: rG.photos }), 'SAFEBOX_WRONG_FAMILY');

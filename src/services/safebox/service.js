@@ -160,6 +160,23 @@ function createSafeboxService({
   /** La migration 133 (Reçus, sous-dossiers des envois) est-elle passée ? */
   const avecRecus = async () => (await racinesConnues()).includes(C.RECEIVED_ROOT);
 
+  /**
+   * Le classement d'un dossier, du plus grand au plus petit : le numéro du
+   * fichier, ou la clé posée quand une liste se garde en plusieurs fois
+   * (migration 134 ; sans elle, le numéro seul).
+   */
+  let ordreConnu = false;
+  async function cleDeTri() {
+    if (!ordreConnu) {
+      const [[c]] = await db.query(
+        `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'safebox_file' AND COLUMN_NAME = 'sort_key'`,
+      );
+      ordreConnu = Number(c?.n) > 0;
+    }
+    return ordreConnu ? 'COALESCE(f.sort_key, f.id)' : 'f.id';
+  }
+
   async function assertSixDossiers() {
     if (sixDossiers) return;
     const [[c]] = await db.query(
@@ -723,11 +740,12 @@ function createSafeboxService({
         }));
       }
     }
+    const cle = await cleDeTri();
     const [fichiers] = await db.query(
-      `${FICHIER}
+      `SELECT ${COLONNES_FICHIER}, ${cle} AS cle FROM safebox_file f JOIN safebox_blob b ON b.id = f.blob_id
         WHERE f.folder_id = ? AND f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
-          ${apres ? 'AND f.id < ?' : ''}
-        ORDER BY f.id DESC LIMIT ${C.PAGE_SIZE}`,
+          ${apres ? `AND ${cle} < ?` : ''}
+        ORDER BY cle DESC LIMIT ${C.PAGE_SIZE}`,
       apres ? [dossier.id, alanyaID, apres] : [dossier.id, alanyaID],
     );
     if (recus && fichiers.length) {
@@ -742,7 +760,42 @@ function createSafeboxService({
       folders: sousDossiers,
       files: await Promise.all((await enrichir(fichiers, { envois: true, notes: storage, places: alanyaID }))
         .map((f) => fileShape(f, storage))),
-      nextCursor: fichiers.length === C.PAGE_SIZE ? Number(fichiers[fichiers.length - 1].id) : null,
+      nextCursor: fichiers.length === C.PAGE_SIZE ? Number(fichiers[fichiers.length - 1].cle) : null,
+    };
+  }
+
+  /**
+   * `GET /api/safebox/folders/:id/all` — les fichiers d'un dossier et de tous
+   * ses sous-dossiers, dans l'ordre où on les voit, en une demande (28/12/2026).
+   * Avant, les applications demandaient chaque sous-dossier l'un après l'autre :
+   * « Écouter » tardait. `cursor` : le rang où reprendre.
+   */
+  async function listFolderFiles(alanyaID, folderId, { cursor } = {}) {
+    const storage = ready();
+    const dossier = await liveFolder(db, alanyaID, folderId);
+    const [dossiers] = await db.query(
+      `SELECT id, parent_id, name FROM safebox_folder
+        WHERE alanyaID = ? AND path LIKE CONCAT(?, '%') AND id <> ? AND trashed_at IS NULL`,
+      [alanyaID, dossier.path, dossier.id],
+    );
+    const [tous] = await db.query(
+      `SELECT f.id, f.folder_id FROM safebox_file f JOIN safebox_blob b ON b.id = f.blob_id
+        WHERE f.folder_id IN (?) AND f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
+        ORDER BY ${await cleDeTri()} DESC`,
+      [[dossier.id, ...dossiers.map((d) => d.id)], alanyaID],
+    );
+    const { elements } = R.filesByFolder(dossier.id, dossiers, tous);
+    const debut = R.parseId(cursor) ?? 0;
+    const ids = elements.slice(debut, debut + C.SHARE_MAX_ITEMS).map((e) => Number(e.fichier.id));
+    if (!ids.length) return { files: [], nextCursor: null };
+    const [rows] = await db.query(`${FICHIER} WHERE f.id IN (?) AND f.alanyaID = ?`, [ids, alanyaID]);
+    const rang = new Map(ids.map((id, i) => [id, i]));
+    rows.sort((a, b) => rang.get(Number(a.id)) - rang.get(Number(b.id)));
+    await enrichir(rows, { envois: true, notes: storage, places: alanyaID });
+    const fin = debut + ids.length;
+    return {
+      files: await Promise.all(rows.map((f) => fileShape(f, storage))),
+      nextCursor: fin < elements.length ? fin : null,
     };
   }
 
@@ -2003,7 +2056,7 @@ function createSafeboxService({
       const [rows] = await db.query(
         `${FICHIER} WHERE f.folder_id IN (?) AND f.alanyaID = ? AND f.trashed_at IS NULL AND b.status = 'ready'
           ${choisis ? 'AND f.id IN (?)' : ''}
-          ORDER BY f.id DESC LIMIT ${C.SHARE_MAX_ITEMS + 1}`,
+          ORDER BY ${await cleDeTri()} DESC LIMIT ${C.SHARE_MAX_ITEMS + 1}`,
         [[dossier.id, ...dossiers.map((d) => d.id)], alanyaID, ...(choisis ? [choisis] : [])],
       );
       // Un fichier déplacé ou jeté pendant l'envoi : on le dit, on n'envoie pas moins en silence.
@@ -2577,7 +2630,8 @@ function createSafeboxService({
    * « Kribi 2026 (2) » si le nom est pris.
    */
   async function garderLeLot(alanyaID, s, settings, body = {}) {
-    let elements = (await elementsDu(s)).filter((e) => e.fichier);
+    const tous = (await elementsDu(s)).filter((e) => e.fichier);
+    let elements = tous;
     if (!elements.length) throw retire();
     if (body.itemIds != null) {
       const voulus = new Set(R.shareFileIds(body.itemIds));
@@ -2587,6 +2641,7 @@ function createSafeboxService({
     const quotaBytes = await quotaFor(alanyaID, settings);
     const racines = await ensureAccount(alanyaID);
     const recus = body.into === C.RECEIVED_ROOT ? racines[C.RECEIVED_ROOT] : null;
+    const cle = await cleDeTri();
     const { dossierId, ajoutes } = await tx(async (conn) => {
       await conn.query('SELECT alanyaID FROM safebox_account WHERE alanyaID = ? FOR UPDATE', [alanyaID]);
       const [[n]] = await conn.query(
@@ -2664,6 +2719,7 @@ function createSafeboxService({
         if (!prets.has(Number(f.blob_id))) continue;
         ranges.push({ f, d: await dossierPour(R.folderPath(item.folder_path).slice(0, niveaux)) });
       }
+      const dejaLa = presents.size > 0;
       let nb = 0;
       for (const { f, d } of ranges.reverse()) {
         const blob = Number(f.blob_id);
@@ -2677,6 +2733,17 @@ function createSafeboxService({
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [alanyaID, d.id, blob, f.name, f.ext, f.mime, f.family, f.original_bytes, Number(f.compressed)],
         );
+      }
+      // Une liste complétée : ses morceaux reprennent l'ordre de l'expéditeur.
+      if (dejaLa && nb && ordreConnu) {
+        const voulus = new Map();
+        for (const { item, fichier: f } of tous) {
+          const d = places.get(JSON.stringify(R.folderPath(item.folder_path).slice(0, niveaux)));
+          if (!d) continue;
+          if (!voulus.has(Number(d.id))) voulus.set(Number(d.id), []);
+          voulus.get(Number(d.id)).push(Number(f.blob_id));
+        }
+        await remettreDansLOrdre(conn, alanyaID, cle, voulus);
       }
       const { usedBytes: apres } = await usageOf(conn, alanyaID);
       if (!R.fitsQuota({ usedBytes: avant, quotaBytes, addBytes: apres - avant })) {
@@ -2692,6 +2759,35 @@ function createSafeboxService({
       [dossierId],
     );
     return { folder: folderShape(garde), files: ajoutes };
+  }
+
+  /**
+   * Classe les fichiers de chaque dossier selon [voulus] (dossier → contenus,
+   * dans l'ordre). Ils se partagent les clés qu'ils avaient déjà : ce que
+   * l'inscrit a mis d'autre dans le dossier ne bouge pas.
+   */
+  async function remettreDansLOrdre(conn, alanyaID, cle, voulus) {
+    const [rows] = await conn.query(
+      `SELECT f.id, f.folder_id, f.blob_id, ${cle} AS cle FROM safebox_file f
+        WHERE f.folder_id IN (?) AND f.alanyaID = ? AND f.trashed_at IS NULL ORDER BY cle DESC`,
+      [[...voulus.keys()], alanyaID],
+    );
+    const changes = [];
+    for (const [dossier, blobs] of voulus) {
+      const rang = new Map();
+      for (const b of blobs) if (!rang.has(b)) rang.set(b, rang.size);
+      const ici = rows.filter((f) => Number(f.folder_id) === dossier && rang.has(Number(f.blob_id)));
+      const cles = ici.map((f) => Number(f.cle));
+      // Tri stable : deux fois le même contenu garde l'ordre d'avant.
+      [...ici].sort((a, b) => rang.get(Number(a.blob_id)) - rang.get(Number(b.blob_id)))
+        .forEach((f, i) => { if (Number(f.cle) !== cles[i]) changes.push([Number(f.id), cles[i]]); });
+    }
+    if (!changes.length) return;
+    await conn.query(
+      `UPDATE safebox_file SET updated_at = updated_at, sort_key = CASE id ${'WHEN ? THEN ? '.repeat(changes.length)}END
+        WHERE id IN (?) AND alanyaID = ?`,
+      [...changes.flat(), changes.map(([id]) => id), alanyaID],
+    );
   }
 
   /**
@@ -3278,6 +3374,7 @@ function createSafeboxService({
     surplusSweep,
     overview,
     listFolder,
+    listFolderFiles,
     recentAlbums,
     createFolder,
     updateFolder,
