@@ -1,16 +1,20 @@
 /**
- * Applique une migration sur la base de production EN PASSANT PAR LE VPS, en
- * une commande lancée depuis son poste :
+ * Applique une migration sur la base de production EN PASSANT PAR LE SERVEUR
+ * BACKEND, en une commande lancée depuis son poste :
  *
  *   node scripts/maintenance/migration-distante.js migrations/101_safebox.sql \
- *     | ssh ubuntu@www.alanya237.com 'cd ~/Alanya-backend && node -'
+ *     | ssh ubuntu@private.alanya.cloud 'cd ~/Alanya-backend && node -'
  *
- * Pourquoi : la base n'accepte que les connexions du VPS (constaté le
- * 15/10/2026 : depuis un poste, MySQL coupe avant même la poignée de main), et
- * le VPS n'a pas de client `mysql`. Ce script ne se connecte à rien : il écrit
- * sur sa sortie un petit programme Node qui contient le SQL de la migration.
- * Le VPS l'exécute avec `mysql2` et les identifiants de SON `.env`. Aucun
- * fichier copié, rien à installer, seul le mot de passe SSH est demandé.
+ * Toujours vers private.alanya.cloud, jamais vers www.alanya237.com : depuis la
+ * bascule du 27/12/2026, www mène à l'ancien VPS (tuiles et relais), dont le
+ * `.env` vise l'ancienne base, périmée. La migration y serait appliquée en
+ * silence, et pas en prod. Le programme refuse donc de tourner si DB_HOST
+ * n'est pas une adresse privée (la base de prod n'écoute que sur WireGuard).
+ *
+ * Pourquoi passer par le serveur : la base n'est joignable que par lui. Ce
+ * script ne se connecte à rien : il écrit sur sa sortie un petit programme
+ * Node qui contient le SQL de la migration. Le serveur l'exécute avec `mysql2`
+ * et les identifiants de SON `.env`. Aucun fichier copié, rien à installer.
  *
  * Le programme affiche ensuite, pour chaque table que la migration crée, si
  * elle existe bien. Une migration écrite pour être rejouée (CREATE TABLE IF
@@ -22,7 +26,7 @@ const path = require('path');
 
 const fichier = process.argv[2];
 if (!fichier || !fs.existsSync(fichier)) {
-  console.error('Usage : node scripts/maintenance/migration-distante.js migrations/<fichier>.sql | ssh … \'cd ~/Alanya-backend && node -\'');
+  console.error('Usage : node scripts/maintenance/migration-distante.js migrations/<fichier>.sql | ssh ubuntu@private.alanya.cloud \'cd ~/Alanya-backend && node -\'');
   process.exit(1);
 }
 
@@ -35,6 +39,17 @@ const tables = [...sql.matchAll(/CREATE TABLE IF NOT EXISTS\s+`?([A-Za-z0-9_]+)`
 process.stdout.write(`
 require('dotenv').config({ quiet: true });
 const mysql = require('mysql2/promise');
+// La base de prod n'écoute que sur WireGuard, à une adresse privée. Un DB_HOST
+// public est celui de l'ancienne base (ancien VPS) : refus plutôt qu'une
+// migration appliquée au mauvais endroit.
+const hote = process.env.DB_HOST || '';
+const octet2 = Number(hote.split('.')[1]);
+const prive = hote === 'localhost' || hote.startsWith('10.') || hote.startsWith('127.')
+  || hote.startsWith('192.168.') || (hote.startsWith('172.') && octet2 >= 16 && octet2 <= 31);
+if (!prive) {
+  console.error("✗ refus : DB_HOST " + hote + " n'est pas la base de prod (adresse privée attendue). Lancer vers ubuntu@private.alanya.cloud.");
+  process.exit(1);
+}
 const SQL = ${JSON.stringify(sql)};
 const TABLES = ${JSON.stringify(tables)};
 (async () => {
@@ -44,7 +59,7 @@ const TABLES = ${JSON.stringify(tables)};
     database: process.env.DB_NAME, multipleStatements: true,
   });
   try {
-    console.log('Base : ' + process.env.DB_NAME + ' — migration ${path.basename(fichier)}');
+    console.log('Base : ' + process.env.DB_NAME + ' sur ' + process.env.DB_HOST + ' — migration ${path.basename(fichier)}');
     await c.query(SQL);
     console.log('✓ migration appliquée');
     for (const t of TABLES) {
