@@ -9,8 +9,14 @@ const { showIdentityLanding, showContactLanding } = require('../controllers/qrLa
 const { showStickerShareLanding } = require('../controllers/stickerLandingController');
 const { showGroupInviteLanding } = require('../controllers/groupInviteLandingController');
 
-const ANDROID_PACKAGE = process.env.QR_ANDROID_PACKAGE || 'com.alanya237.alanya';
-const IOS_BUNDLE_ID = process.env.QR_IOS_BUNDLE_ID || 'com.alanya237.alanya';
+// Identifiants Android, séparés par des virgules. L'app passe de
+// com.alanya237.alanya à com.alanyabox.com : les deux restent associés tant
+// que d'anciennes installations circulent.
+const ANDROID_PACKAGES = (process.env.QR_ANDROID_PACKAGE || 'com.alanyabox.com,com.alanya237.alanya')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const IOS_BUNDLE_ID = process.env.QR_IOS_BUNDLE_ID || 'com.alanyabox.com';
 
 // Empreintes SHA-256 du certificat de signature Android, séparées par des
 // virgules. Tant qu'elles ne sont pas fournies, Android ne peut pas vérifier
@@ -41,16 +47,16 @@ router.get('/.well-known/assetlinks.json', (_req, res) => {
   if (ANDROID_SHA256.length === 0) {
     return res.status(404).json({ error: 'Association Android non configurée', code: 'APP_LINK_NOT_CONFIGURED' });
   }
-  res.json([
-    {
+  res.json(
+    ANDROID_PACKAGES.map((packageName) => ({
       relation: ['delegate_permission/common.handle_all_urls'],
       target: {
         namespace: 'android_app',
-        package_name: ANDROID_PACKAGE,
+        package_name: packageName,
         sha256_cert_fingerprints: ANDROID_SHA256,
       },
-    },
-  ]);
+    })),
+  );
 });
 
 /** iOS Universal Links. Doit être servi en application/json, sans extension. */
