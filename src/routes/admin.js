@@ -94,6 +94,8 @@ const {
   broadcastSendLimiter,
   broadcastEstimateLimiter,
   aiEditorialLimiter,
+  adminLoginEmailLimiter,
+  adminLoginIpLimiter,
 } = require('../middleware/rateLimiter');
 
 /**
@@ -131,7 +133,7 @@ const {
  *                 user:
  *                   type: object
  */
-router.post('/auth/login', adminLogin);
+router.post('/auth/login', adminLoginIpLimiter, adminLoginEmailLimiter, adminLogin);
 
 // ── Profil admin ──
 router.get('/me',                            adminAuth, requirePermission('profile.read'), getMe);

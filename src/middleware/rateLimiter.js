@@ -1,4 +1,4 @@
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
 // Login / Register — échecs uniquement (brute-force). Les inscriptions réussies
 // ne consomment pas ce quota ; voir registerLimiter ci-dessous.
@@ -22,6 +22,36 @@ const registerLimiter = rateLimit({
     error: 'Trop de comptes créés depuis cette connexion, réessayez plus tard',
     code: 'REGISTER_RATE_LIMITED',
   }),
+});
+
+// Connexion au panneau d'administration : échecs uniquement.
+// Le panneau passe par le relais www.alanya237.com : vue d'ici, l'adresse de
+// tout le monde peut être celle du relais. La clé principale est donc
+// l'e-mail visé — 5 échecs par quart d'heure et par compte, ce qui suffit à
+// rendre la recherche d'un mot de passe impraticable sans bloquer les autres
+// comptes. Le plafond par adresse, large, arrête seulement qui essaierait
+// beaucoup de comptes depuis une même connexion.
+const MESSAGE_CONNEXION_ADMIN = {
+  error: 'Trop de tentatives, réessayez dans 15 minutes',
+  code: 'RATE_LIMITED',
+};
+const adminLoginEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.ADMIN_LOGIN_MAX_PER_EMAIL) || 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `admin-email:${String(req.body?.email ?? '').toLowerCase().trim().slice(0, 254)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: MESSAGE_CONNEXION_ADMIN,
+});
+const adminLoginIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.ADMIN_LOGIN_MAX_PER_IP) || 50,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `admin-ip:${ipKeyGenerator(req.ip ?? '')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: MESSAGE_CONNEXION_ADMIN,
 });
 
 // Messages : envoi
@@ -150,7 +180,7 @@ const stickerAnimeLimiter = rateLimit({
 const groupInviteJoinLimiter = limiteStickerPartage(30, 'Trop de liens consultés, patientez un instant');
 const groupInviteManageLimiter = limiteStickerPartage(10, 'Trop de réinitialisations, patientez un instant');
 
-module.exports = { groupInviteJoinLimiter, groupInviteManageLimiter, authLimiter, registerLimiter, messageLimiter, uploadLimiter, qrResolveLimiter, generalLimiter,
+module.exports = { adminLoginEmailLimiter, adminLoginIpLimiter, groupInviteJoinLimiter, groupInviteManageLimiter, authLimiter, registerLimiter, messageLimiter, uploadLimiter, qrResolveLimiter, generalLimiter,
   mediaReadLimiter,
   phoneCheckLimiter,
   codeRedeemLimiter,
