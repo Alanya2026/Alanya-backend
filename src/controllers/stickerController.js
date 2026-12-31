@@ -150,7 +150,7 @@ async function putMyPack(req, res) {
     if (Number(pack.installed) === 1) return res.status(204).end(); // idempotent
 
     if (Number(pack.is_premium) === 1 && await sansDroitPlus(alanyaID)) {
-      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Pack réservé à AlanyaBox Plus', {
+      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Pack réservé aux abonnés AlanyaBox', {
         feature: FEATURE_PREMIUM,
       });
     }

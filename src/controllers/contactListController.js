@@ -234,7 +234,7 @@ const updateList = async (req, res) => {
       const entitlements = await entitlementsOrNull(alanyaID);
       if (entitlements && entitlements.features[FEATURE.LIST_RINGTONES] === false) {
         return res.status(403).json({
-          error: 'Réservé à AlanyaBox Plus', code: 'SUBSCRIPTION_REQUIRED', feature: FEATURE.LIST_RINGTONES,
+          error: 'Réservé aux abonnés AlanyaBox', code: 'SUBSCRIPTION_REQUIRED', feature: FEATURE.LIST_RINGTONES,
         });
       }
     }

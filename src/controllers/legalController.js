@@ -19,8 +19,8 @@ const APPSTORE_URL = process.env.QR_APP_STORE_URL || '';
 
 const SUPPORT = 'alanyapro64@gmail.com';
 const HOST = 'https://www.alanya237.com';
-const MAJ = '21 septembre 2026';
-const MAJ_EN = '21 September 2026';
+const MAJ = '31 décembre 2026';
+const MAJ_EN = '31 December 2026';
 
 const _INVALID_URL_VALUES = ['NON DEFINI', 'INDEFINI', 'undefined', 'null', ''];
 const _sanitizeUrl = (url) => {
@@ -180,11 +180,11 @@ const PRIVACY = {
   <li><strong>Firebase Cloud Messaging (Google)</strong> : jetons d'appareil pour les notifications push et les appels manqués. Pas le contenu des messages au-delà de ce que la notification affiche selon vos réglages.</li>
   <li><strong>Cartes</strong> : tuiles OpenStreetMap (ou un fournisseur que nous configurons) pendant un partage de position ou un trajet de confiance. La position n'est collectée que lorsque vous lancez un trajet, et partagée avec le cercle que vous avez choisi.</li>
   <li><strong>Sentry</strong> (si activé) : traces de plantage, expurgées des mots de passe, messages, e-mails et jetons.</li>
-  <li><strong>Paiement</strong> : si vous souscrivez à AlanyaBox Plus, le prestataire de paiement traite le moyen de paiement. Nous conservons l'état d'abonnement, pas le numéro de carte.</li>
+  <li><strong>Paiement</strong> : si vous souscrivez un abonnement AlanyaBox, le prestataire de paiement traite le moyen de paiement. Nous conservons l'état d'abonnement, pas le numéro de carte.</li>
 </ul>
 
 <h2>5. Pourquoi nous traitons ces données</h2>
-<p>Pour fournir le service (compte, messages, appels, trajets, sauvegarde), le sécuriser, respecter la loi, et — uniquement si vous y souscrivez — gérer AlanyaBox Plus. Base : exécution du contrat et, pour certaines traces techniques, intérêt légitime à faire fonctionner et protéger le service.</p>
+<p>Pour fournir le service (compte, messages, appels, trajets, sauvegarde), le sécuriser, respecter la loi, et — uniquement si vous y souscrivez — gérer votre abonnement. Base : exécution du contrat et, pour certaines traces techniques, intérêt légitime à faire fonctionner et protéger le service.</p>
 
 <h2>6. Conservation</h2>
 <ul>
@@ -238,11 +238,11 @@ const PRIVACY = {
   <li><strong>Firebase Cloud Messaging (Google)</strong>: device tokens for push notifications and missed calls. Not message bodies beyond what the notification shows under your settings.</li>
   <li><strong>Maps</strong>: OpenStreetMap tiles (or a provider we configure) during location sharing or a trusted trip. Location is collected only when you start a trip, and shared with the circle you chose.</li>
   <li><strong>Sentry</strong> (when enabled): crash traces, stripped of passwords, messages, emails and tokens.</li>
-  <li><strong>Payments</strong>: if you subscribe to AlanyaBox Plus, the payment provider handles the payment method. We keep subscription status, not the card number.</li>
+  <li><strong>Payments</strong>: if you take an AlanyaBox subscription, the payment provider handles the payment method. We keep subscription status, not the card number.</li>
 </ul>
 
 <h2>5. Why we process this data</h2>
-<p>To provide the service (account, messages, calls, trips, backup), to secure it, to comply with the law, and — only if you subscribe — to run AlanyaBox Plus. Legal bases: performance of the contract and, for some technical traces, legitimate interest in operating and protecting the service.</p>
+<p>To provide the service (account, messages, calls, trips, backup), to secure it, to comply with the law, and — only if you subscribe — to run your subscription. Legal bases: performance of the contract and, for some technical traces, legitimate interest in operating and protecting the service.</p>
 
 <h2>6. Retention</h2>
 <ul>
@@ -274,7 +274,7 @@ const TERMS = {
 <p class="maj">Dernière mise à jour : ${MAJ}</p>
 <p>En créant un compte AlanyaBox, vous acceptez ces conditions. Contact : <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <h2>1. Le service</h2>
-<p>AlanyaBox est une messagerie : messages, appels, trajets de confiance, sauvegarde facultative. Certaines fonctions (sauvegarde, traduction, trajets, sonneries par liste) peuvent faire partie d'AlanyaBox Plus, une offre payante annuelle.</p>
+<p>AlanyaBox est une messagerie : messages, appels, trajets de confiance, sauvegarde facultative. Certaines fonctions (sauvegarde, traduction, trajets, sonneries par liste) peuvent faire partie d'un abonnement AlanyaBox, payant et annuel.</p>
 <h2>2. Votre compte</h2>
 <p>Vous êtes responsable de votre mot de passe et de l'usage de vos appareils. Un compte peut être supprimé depuis l'application ; la suppression est effective après 7 jours, délai pendant lequel vous pouvez l'annuler.</p>
 <h2>3. Usage acceptable</h2>
@@ -294,7 +294,7 @@ const TERMS = {
 <p class="maj">Last updated: ${MAJ_EN}</p>
 <p>By creating an AlanyaBox account you accept these terms. Contact: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <h2>1. The service</h2>
-<p>AlanyaBox is a messenger: messages, calls, trusted trips, optional backup. Some features (backup, translation, trips, list ringtones) may be part of AlanyaBox Plus, a yearly paid offer.</p>
+<p>AlanyaBox is a messenger: messages, calls, trusted trips, optional backup. Some features (backup, translation, trips, list ringtones) may be part of a paid yearly AlanyaBox subscription.</p>
 <h2>2. Your account</h2>
 <p>You are responsible for your password and the use of your devices. An account can be deleted from the app; deletion takes effect after 7 days, during which you can cancel it.</p>
 <h2>3. Acceptable use</h2>

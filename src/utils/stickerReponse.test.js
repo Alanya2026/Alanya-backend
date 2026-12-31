@@ -88,7 +88,7 @@ assert.ok(/_persistAndDeliverMessage\(/.test(lot) && /type: source\.type/.test(l
   assert.strictEqual(emis.length, 1);
   assert.strictEqual(emis[0][0], 'message:send_failed');
   assert.deepStrictEqual(emis[0][1], {
-    clientId: 'c-1', code: 'SUBSCRIPTION_REQUIRED', message: 'Pack réservé à AlanyaBox Plus', feature: 'stickers_premium',
+    clientId: 'c-1', code: 'SUBSCRIPTION_REQUIRED', message: 'Pack réservé aux abonnés AlanyaBox', feature: 'stickers_premium',
   });
   // Sans feature : la clé est absente (ancien format inchangé)
   emis.length = 0;

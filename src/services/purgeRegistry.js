@@ -45,7 +45,7 @@ const DESCRIPTORS = {
     description:
       "Vide `message.mediaUrl` et supprime le fichier chez Backblaze au-delà "
       + 'de la rétention. Le message lui-même est conservé : seule la pièce jointe '
-      + 'disparaît. En phase payante, un média garde la durée AlanyaBox Plus tant '
+      + 'disparaît. En phase payante, un média garde la durée des abonnés tant '
       + "qu'une personne de sa discussion y a droit. La nuit, la purge s'arrête "
       + "sans rien supprimer si elle dépasse le seuil d'arrêt : la lancer à la main "
       + 'vaut confirmation. Exemptés, jamais purgés par âge : `official/` (médias '
@@ -62,7 +62,7 @@ const DESCRIPTORS = {
       default: () => mediaPolicy.RETENTION.mediaDays,
     }, {
       key: 'plusDays',
-      label: 'Rétention des médias — AlanyaBox Plus',
+      label: 'Rétention des médias — abonnés',
       unit: 'jours',
       min: 1,
       // Pas au-delà : le filet du bucket masque `media/` à 366 jours.

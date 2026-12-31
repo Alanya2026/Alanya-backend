@@ -28,8 +28,9 @@ const { schedulePurgeJobs } = require('./billingSchedule');
 const { purgeFeatureData } = require('./featurePurge');
 const { recomputeAllVerifications } = require('./verification');
 const { pushBilling, messages } = require('./billingNotify');
-const { graceText, graceReminderText } = require('./billingTexts');
+const { entryPrice, graceText, graceReminderText } = require('./billingTexts');
 const { getSalePlan } = require('./activationCodes');
+const { listPlans } = require('./catalog');
 
 const readSubscriber = async (alanyaID) => {
   const [[sub]] = await pool.execute('SELECT * FROM subscriber WHERE alanyaID = ?', [alanyaID]);
@@ -177,8 +178,14 @@ async function broadcastToEveryone(clientId, translations) {
 const stillActivated = (s, activatedAt) =>
   Number(s.paid_enabled) === 1 && sameInstant(s.activated_at, activatedAt);
 
-/** Le prix du plan vendu, tel qu'il est AU MOMENT de l'annonce. */
-async function salePrice() {
+/**
+ * Le prix annoncé, tel qu'il est AU MOMENT de l'annonce : « dès » la moins
+ * chère des offres annuelles en vente ; à défaut, le prix de l'offre vendue
+ * par les codes.
+ */
+async function announcedPrice() {
+  const p = entryPrice(await listPlans({ activeOnly: true }));
+  if (p != null) return p;
   const plan = await getSalePlan();
   return plan ? Number(plan.price_amount) : 0;
 }
@@ -188,7 +195,7 @@ async function handleAnnounce({ activatedAt, graceUntil }) {
   if (!stillActivated(s, activatedAt) || !s.grace_until) return;
   await broadcastToEveryone(
     `billing-activation:${new Date(activatedAt).getTime()}`,
-    graceText({ model: s.model, graceUntil: s.grace_until ?? graceUntil, price: await salePrice() }),
+    graceText({ model: s.model, graceUntil: s.grace_until ?? graceUntil, price: await announcedPrice() }),
   );
 }
 
@@ -198,7 +205,7 @@ async function handleGraceReminder({ graceUntil }, now = new Date()) {
   if (new Date(graceUntil) <= now) return;
   await broadcastToEveryone(
     `billing-grace-reminder:${new Date(graceUntil).getTime()}`,
-    graceReminderText({ model: s.model, graceUntil, price: await salePrice() }),
+    graceReminderText({ model: s.model, graceUntil, price: await announcedPrice() }),
   );
 }
 

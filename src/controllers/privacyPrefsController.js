@@ -65,7 +65,7 @@ const patchPrivacyPrefs = async (req, res) => {
     }
     // Allumer le filtre d'appels demande Alanya Plus ; l'éteindre, jamais.
     if (patch.callsFromContactsOnly === 1 && !(await hasCallFilterRight(req.user.alanyaID))) {
-      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée à AlanyaBox Plus', {
+      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée aux abonnés AlanyaBox', {
         feature: FEATURE.CALL_FILTER,
       });
     }

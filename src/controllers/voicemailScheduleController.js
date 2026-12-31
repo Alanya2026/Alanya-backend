@@ -143,7 +143,7 @@ const patchVoicemailSchedule = async (req, res) => {
 
     const droit = await hasVoicemailRight(alanyaID);
     if (!droit && _allume(patch)) {
-      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée à AlanyaBox Plus', {
+      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée aux abonnés AlanyaBox', {
         feature: FEATURE.VOICEMAIL,
       });
     }

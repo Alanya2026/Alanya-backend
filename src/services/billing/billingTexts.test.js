@@ -1,5 +1,7 @@
 const assert = require('assert');
-const { fmtAmount, fmtDay, graceText, graceReminderText } = require('./billingTexts');
+const {
+  fmtAmount, fmtDay, entryPrice, graceText, graceReminderText,
+} = require('./billingTexts');
 
 const GRACE = new Date('2026-12-31T12:00:00Z');
 const langs = ['fr', 'en', 'zh'];
@@ -38,6 +40,42 @@ for (const model of [1, 2]) {
   assert.ok(!/coche/.test(trial.fr));
   const rem = graceReminderText({ model: 2, graceUntil: GRACE, price: 1000 });
   assert.ok(/7 jours/.test(rem.fr) && /7 days/.test(rem.en) && /7 天/.test(rem.zh));
+}
+
+// ── Le prix annoncé : « dès » la moins chère des offres annuelles en vente ──
+{
+  const plan = (code, price, extra = {}) => ({
+    code, price_amount: price, duration_months: 12, is_active: 1, ...extra,
+  });
+  // La grille du 31/12/2026, avec l'ancienne Élite désactivée.
+  const grille = [
+    plan('impulsion_annuel', 3800), plan('plus_annuel', 6500, { is_featured: 1 }),
+    plan('confort_annuel', 12000), plan('business_annuel', 20000),
+    plan('elite_annuel', 35000, { is_active: 0 }),
+  ];
+  assert.strictEqual(entryPrice(grille), 3800, 'la moins chère, pas l\'offre des codes');
+  assert.strictEqual(entryPrice([plan('a', 900, { is_active: 0 }), plan('b', 6500)]), 6500,
+    'une offre désactivée ne compte pas');
+  assert.strictEqual(entryPrice([plan('m', 250, { duration_months: 1 }), plan('b', 6500)]), 6500,
+    'un mensuel ne fait pas un prix « par an »');
+  assert.strictEqual(entryPrice([plan('g', 0), plan('b', 6500)]), 6500, 'une offre gratuite non plus');
+  assert.strictEqual(entryPrice([plan('s', '3800')]), 3800, 'la colonne arrive parfois en texte');
+  assert.strictEqual(entryPrice([]), null);
+  assert.strictEqual(entryPrice(undefined), null);
+
+  const rem = graceReminderText({ model: 2, graceUntil: GRACE, price: entryPrice(grille) });
+  assert.ok(rem.fr.includes(`dès ${fmtAmount(3800, 'fr-FR')} / an`), rem.fr);
+  assert.ok(rem.en.includes(`from ${fmtAmount(3800, 'en-GB')} / year`), rem.en);
+  assert.ok(rem.zh.includes(`每年 ${fmtAmount(3800, 'zh-CN')} 起`), rem.zh);
+  // La grâce court jusqu'au dernier instant du jour : le payant vient APRÈS.
+  const fin = new Date('2027-03-31T22:59:59Z'); // 31/03, 23 h 59 à Douala
+  const r2 = graceReminderText({ model: 2, graceUntil: fin, price: 3800 });
+  assert.ok(r2.fr.includes('après le 31 mars 2027,'), r2.fr);
+  assert.ok(r2.en.includes('after 31 March 2027,'), r2.en);
+  assert.ok(r2.zh.includes('2027年3月31日 之后'), r2.zh);
+  const ann = graceText({ model: 2, graceUntil: GRACE, price: 3800 });
+  assert.ok(ann.fr.includes(`(dès ${fmtAmount(3800, 'fr-FR')})`), ann.fr);
+  assert.ok(ann.en.includes(`(from ${fmtAmount(3800, 'en-GB')})`), ann.en);
 }
 
 // ── Montants ───────────────────────────────────────────────────────────────

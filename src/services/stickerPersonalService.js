@@ -652,7 +652,7 @@ async function verifierDroitPremium(alanyaID, deps = {}) {
     droits = null;
   }
   if (droits && droits.features && droits.features[FEATURE_PREMIUM] === false) {
-    throw refus('SUBSCRIPTION_REQUIRED', 'Pack réservé à AlanyaBox Plus', 403, { feature: FEATURE_PREMIUM });
+    throw refus('SUBSCRIPTION_REQUIRED', 'Pack réservé aux abonnés AlanyaBox', 403, { feature: FEATURE_PREMIUM });
   }
 }
 
