@@ -21,7 +21,7 @@
         "test:filtre-appels": "NODE_ENV=test node src/socket/handlers/callFilter.test.js",
         "test:mail": "NODE_ENV=test node src/services/mailService.test.js",
         "test:legal": "NODE_ENV=test node src/controllers/legalController.test.js",
-        "test:site": "NODE_ENV=test node src/services/site/texteSite.test.js && NODE_ENV=test node src/services/site/contenuSite.test.js && NODE_ENV=test node src/services/site/achatRegles.test.js",
+        "test:site": "NODE_ENV=test node src/services/site/texteSite.test.js && NODE_ENV=test node src/services/site/contenuSite.test.js && NODE_ENV=test node src/services/site/achatRegles.test.js && NODE_ENV=test node src/middleware/generalLimiter.test.js",
         "test:site:db": "NODE_ENV=test node src/services/site/site.db.test.js",
         "test:achat:db": "NODE_ENV=test node src/services/site/achat.db.test.js",
         "test:coffre-bureau": "NODE_ENV=test node src/controllers/desktopDownloadController.test.js",

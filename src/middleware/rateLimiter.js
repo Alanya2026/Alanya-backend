@@ -1,4 +1,5 @@
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const { adresseVisiteur } = require('./siteAchatLimiter');
 
 // Login / Register — échecs uniquement (brute-force). Les inscriptions réussies
 // ne consomment pas ce quota ; voir registerLimiter ci-dessous.
@@ -130,13 +131,18 @@ const siteContenuLimiter = rateLimit({
 });
 
 //  API générale
-// 300 requêtes par minute par IP
+// 300 requêtes par minute par IP.
+// Les visiteurs d'alanyabox.com arrivent tous par le relais nginx du serveur BD,
+// donc avec la même adresse : quand le relais s'authentifie (X-Site-Relay), la
+// clé est l'adresse du visiteur qu'il transmet, comme pour les limiteurs du site.
+// Sans relais authentifié, rien ne change : c'est req.ip.
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Trop de requêtes, veuillez ralentir' },
+  keyGenerator: (req) => ipKeyGenerator(adresseVisiteur(req)),
+  message: { error: 'Trop de requêtes, veuillez ralentir', code: 'RATE_LIMITED' },
 });
 
 // Lecture des médias (`/uploads`) : quota propre, hors `generalLimiter`.
