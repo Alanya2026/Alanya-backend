@@ -104,8 +104,17 @@ router.post('/redeem', auth, codeRedeemLimiter, postRedeem);
  * @swagger
  * /api/billing/public-offer:
  *   get:
- *     summary: Le plan vendu et son prix, sans authentification (pour le site de paiement)
+ *     summary: Toute la grille et ses prix, sans authentification (offres actives seulement)
  *     tags: [Billing]
+ *     responses:
+ *       200:
+ *         description: >-
+ *           { model, plan, discovery, plans, features } — `model` (1 Plus, 2 essai) et `plan`
+ *           ({ code, name, durationMonths, price, currency } : l'offre mise en avant) comme avant ;
+ *           `discovery` : { name, days, months, safeboxBytes, maxFileBytes } ; `plans` : les offres
+ *           actives et payantes dans l'ordre du site, chacune { code, name, durationMonths, price,
+ *           currency, safeboxBytes, maxFileBytes, featured, recommended, features } ; `features` :
+ *           [{ code, name, description }] de ces offres. Noms en i18n. En cache 60 s.
  */
 router.get('/public-offer', publicOfferLimiter, getPublicOffer);
 

@@ -2,11 +2,12 @@ const pool = require('../config/db');
 const { fail, failInternal } = require('../utils/apiError');
 const { BillingError } = require('../services/billing/errors');
 const { entitlementsFor } = require('../services/billing/entitlements');
-const { listPlans, listFeatures, getPlan } = require('../services/billing/catalog');
+const { listPlans, listFeatures } = require('../services/billing/catalog');
 const { getBillingSettings } = require('../services/billing/settings');
 const { billingModel } = require('../services/billing/rules');
 const { BILLING_MODEL } = require('../constants/billing');
-const { redeemCode, getSalePlan } = require('../services/billing/activationCodes');
+const { redeemCode } = require('../services/billing/activationCodes');
+const { lireOffrePublique } = require('../services/billing/publicOffer');
 const payments = require('../services/payments/paymentService');
 const providers = require('../services/payments/providers');
 const { PAYMENT_STATUS_NAME, paymentProduct } = require('../services/payments/paymentRules');
@@ -123,24 +124,17 @@ const postRedeem = async (req, res) => {
 /**
  * GET /api/billing/public-offer — sans authentification.
  *
- * Ce que le site de paiement affiche : le plan vendu, au prix réglé dans
- * l'administration. Le site n'a ainsi aucun prix à lui, donc aucun à tenir à jour.
+ * Toute la grille, aux prix réglés dans l'administration : `plans` (offres
+ * actives et payantes, dans l'ordre du site), `discovery` (Découverte) et
+ * `features` ; `model` et `plan` (l'offre mise en avant) comme avant
+ * (billing/publicOffer.js). Qui l'affiche n'a aucun prix à lui, donc aucun à
+ * tenir à jour.
  */
 const getPublicOffer = async (req, res) => {
   try {
-    const [settings, sale] = await Promise.all([getBillingSettings(), getSalePlan()]);
-    const plan = sale ? await getPlan(sale.id) : null;
+    const offre = await lireOffrePublique();
     res.set('Cache-Control', 'public, max-age=60');
-    res.json({
-      model: billingModel(settings),
-      plan: plan && {
-        code: plan.code,
-        name: plan.name_i18n,
-        durationMonths: Number(plan.duration_months),
-        price: Number(plan.price_amount),
-        currency: plan.currency,
-      },
-    });
+    res.json(offre);
   } catch (err) {
     return sendError(res, err, 'offre publique');
   }
