@@ -135,6 +135,9 @@ const ACTIONS = {
   'PUT /site/documents/:cle/brouillon': { action: 'site.documents.draft', targetType: 'site_document', param: 'cle' },
   'DELETE /site/documents/:cle/brouillon': { action: 'site.documents.discard', targetType: 'site_document', param: 'cle' },
   'POST /site/documents/:cle/publier': { action: 'site.documents.publish', targetType: 'site_document', param: 'cle' },
+  // Nouvelle demande d'issue au fournisseur pour un achat du site : elle peut
+  // régler un paiement (et donner sa période), on veut savoir qui l'a lancée.
+  'POST /site/achats/:ref/verifier': { action: 'billing.purchases.verify', targetType: 'site_purchase', param: 'ref' },
   'POST /billing/codes': { action: 'billing.codes.generate', targetType: 'billing' },
   'POST /billing/codes/:id/revoke': { action: 'billing.codes.revoke', targetType: 'code', param: 'id' },
   'POST /users/:id/billing/gift': { action: 'billing.gift', targetType: 'user', param: 'id' },

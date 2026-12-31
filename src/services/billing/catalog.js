@@ -68,6 +68,7 @@ async function listPlans({ activeOnly = false } = {}) {
     name_i18n: json(p.name_i18n),
     is_active: Number(p.is_active),
     is_featured: Number(p.is_featured),
+    is_recommended: Number(p.is_recommended ?? 0),
     features: links.filter((l) => l.plan_id === p.id).map((l) => l.feature_code),
   }));
 }
@@ -92,9 +93,66 @@ const PLAN_COLUMNS = [
   'is_active', 'is_featured', 'sort_order', 'store_product_ios', 'store_product_android',
   // Espace du coffre-fort (migration 103) : à appliquer avant d'écrire cette colonne.
   'safebox_bytes',
+  // « Recommandé » (131) et taille maximale d'un fichier du coffre (129).
+  'is_recommended', 'safebox_max_file_bytes',
 ];
 
 const columnValue = (key, v) => (key === 'name_i18n' ? JSON.stringify(v) : v);
+
+/**
+ * Les marques qu'une seule offre porte à la fois : l'offre des codes
+ * d'activation et de l'abonnement offert (`is_featured`, voir
+ * activationCodes.getSalePlan), et « Recommandé » sur le site et dans
+ * l'application (`is_recommended`).
+ */
+const EXCLUSIVES = Object.freeze({
+  is_featured: {
+    inactive: 'Une offre retirée de la vente ne peut pas être celle des codes et des abonnements offerts',
+    retrait: 'Cette offre est celle des codes et des abonnements offerts : choisissez-en une autre, '
+      + 'ou retirez-lui cette marque, avant de la retirer de la vente',
+  },
+  is_recommended: {
+    inactive: 'Une offre retirée de la vente ne peut pas être recommandée',
+    retrait: 'Cette offre est recommandée : retirez-lui la marque, ou recommandez-en une autre, '
+      + 'avant de la retirer de la vente',
+  },
+});
+
+/**
+ * Les marques que la demande donne à ce plan alors qu'il ne les avait pas.
+ * Une marque déjà portée et renvoyée telle quelle ne change rien ailleurs.
+ *
+ * Une offre retirée de la vente n'en porte aucune : elle les prendrait aux
+ * offres en vente sans paraître nulle part. La retirer de la vente exige donc
+ * que la même demande lui ôte ses marques — jamais en silence : les codes
+ * donneraient une autre offre, le site n'en recommanderait plus aucune.
+ *
+ * @param {object} value    champs validés de la demande
+ * @param {object|null} existing  le plan avant modification (null : création)
+ * @returns {string[]}
+ */
+function marquesPrises(value, existing = null) {
+  const cols = Object.keys(EXCLUSIVES);
+  const prises = cols.filter((col) => value[col] === 1 && Number(existing?.[col]) !== 1);
+  const actif = Number(value.is_active ?? (existing ? existing.is_active : 1)) === 1;
+  if (actif) return prises;
+  if (prises.length) throw new BillingError('INVALID_PLAN', 400, EXCLUSIVES[prises[0]].inactive);
+  if (existing && Number(existing.is_active) === 1) {
+    const gardee = cols.find((col) => Number(existing[col]) === 1 && value[col] !== 0);
+    if (gardee) throw new BillingError('INVALID_PLAN', 400, EXCLUSIVES[gardee].retrait);
+  }
+  return [];
+}
+
+/** Retire aux autres plans les marques que celui-ci vient de prendre, dans sa transaction. */
+async function retirerAuxAutres(conn, planId, marques, adminId) {
+  for (const col of marques) {
+    await conn.execute(
+      `UPDATE plan SET ${col} = 0, updated_by = ? WHERE id <> ? AND ${col} = 1`,
+      [adminId, planId],
+    );
+  }
+}
 
 async function replacePlanFeatures(conn, planId, codes) {
   await conn.execute('DELETE FROM plan_feature WHERE plan_id = ?', [planId]);
@@ -108,6 +166,7 @@ async function replacePlanFeatures(conn, planId, codes) {
 
 async function createPlan(value, adminId) {
   await assertKnownFeatures(value.features);
+  const marques = marquesPrises(value);
   const cols = PLAN_COLUMNS.filter((k) => value[k] !== undefined);
   const conn = await pool.getConnection();
   try {
@@ -116,6 +175,7 @@ async function createPlan(value, adminId) {
       `INSERT INTO plan (${cols.join(', ')}, updated_by) VALUES (${cols.map(() => '?').join(', ')}, ?)`,
       [...cols.map((k) => columnValue(k, value[k])), adminId],
     );
+    await retirerAuxAutres(conn, res.insertId, marques, adminId);
     if (value.features) await replacePlanFeatures(conn, res.insertId, value.features);
     await conn.commit();
     return res.insertId;
@@ -146,11 +206,13 @@ async function updatePlan(id, value, adminId) {
   if (reminder >= duration * 28) {
     throw new BillingError('INVALID_PLAN', 400, 'reminder_days doit être plus court que la durée du plan');
   }
+  const marques = marquesPrises(value, existing);
 
   const cols = PLAN_COLUMNS.filter((k) => k !== 'code' && value[k] !== undefined);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    await retirerAuxAutres(conn, id, marques, adminId);
     if (cols.length) {
       await conn.execute(
         `UPDATE plan SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_by = ? WHERE id = ?`,
@@ -187,4 +249,6 @@ module.exports = {
   updatePlan,
   updateFeature,
   invalidateCatalog,
+  // Exposé pour les tests.
+  marquesPrises,
 };

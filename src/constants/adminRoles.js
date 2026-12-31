@@ -89,6 +89,15 @@ const ADMIN_PERMISSIONS = [
   // Abonnement : consulter l'état de l'offre et les plans. Voir n'est pas
   // décider — les réglages et les prix restent au super-admin.
   'billing.read',
+  // Achats faits sur alanyabox.com : la liste, la fiche (adresse du reçu
+  // masquée) et une nouvelle demande d'issue au fournisseur pour un paiement
+  // resté sans réponse. Le suivi du support, au niveau des paiements
+  // (`billing.read`) : redemander ne décide de rien, seul le fournisseur
+  // tranche — à la différence d'un abonnement offert ou d'un code
+  // (`billing.gift`, `billing.codes`), qui donnent une période sans paiement.
+  // Une permission à part : un acheteur n'est pas forcément un inscrit, et ce
+  // suivi pourra être confié seul à un futur profil.
+  'billing.purchases',
 
   // Site alanyabox.com : lire le contenu et prévisualiser un texte.
   'site.read',
