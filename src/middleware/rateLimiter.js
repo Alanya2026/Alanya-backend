@@ -122,11 +122,17 @@ const publicOfferLimiter = rateLimit({
 // Contenu du site, lu sans authentification : le serveur du site le relit
 // toutes les 30 secondes (304 la plupart du temps). 120 par minute laissent
 // de la marge à un rechargement manuel sans ouvrir la porte à l'aspiration.
+// La route est aussi joignable par le relais d'alanyabox.com, qui arrive avec
+// l'adresse du serveur BD, celle de la synchronisation : la clé est l'adresse
+// du visiteur transmise par le relais authentifié. Sinon, un visiteur qui
+// appellerait /api/site/contenu en boucle épuiserait le quota de la
+// synchronisation et figerait le site.
 const siteContenuLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 120,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(adresseVisiteur(req)),
   message: { error: 'Trop de requêtes, patientez un instant', code: 'RATE_LIMITED' },
 });
 
