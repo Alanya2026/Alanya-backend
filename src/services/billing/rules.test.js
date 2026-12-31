@@ -256,6 +256,22 @@ assert.strictEqual(parsePlanPayload({ price_amount: 300 }, { partial: true }).ok
 assert.strictEqual(parsePlanPayload({ code: 'autre' }, { partial: true }).code, 'FIELD_IMMUTABLE');
 assert.strictEqual(parsePlanPayload({}, { partial: true }).code, 'NO_FIELDS_TO_UPDATE');
 assert.strictEqual(parsePlanPayload({ price_amount: 2.5 }, { partial: true }).code, 'INVALID_PLAN', 'XAF sans décimales');
+// Lot 5 du site (31/12/2026) : taille maximale d'un fichier, « Recommandé », ordre.
+{
+  const Gio = 1024 ** 3;
+  const v = parsePlanPayload({ safebox_max_file_bytes: 4 * Gio, is_recommended: true, sort_order: 40 }, { partial: true });
+  assert.deepStrictEqual(v, { ok: true, value: { safebox_max_file_bytes: 4 * Gio, is_recommended: 1, sort_order: 40 } });
+  assert.deepStrictEqual(parsePlanPayload({ safebox_max_file_bytes: String(Gio) }, { partial: true }).value, { safebox_max_file_bytes: Gio });
+  assert.deepStrictEqual(parsePlanPayload({ safebox_max_file_bytes: null }, { partial: true }).value,
+    { safebox_max_file_bytes: null }, 'null : la taille des réglages du coffre');
+  assert.deepStrictEqual(parsePlanPayload({ is_recommended: 0 }, { partial: true }).value, { is_recommended: 0 });
+  for (const mauvais of [1024, 101 * Gio, Gio + 0.5, -Gio, 'deux Go', true]) {
+    assert.strictEqual(parsePlanPayload({ safebox_max_file_bytes: mauvais }, { partial: true }).code, 'INVALID_PLAN', `taille ${mauvais}`);
+  }
+  assert.strictEqual(parsePlanPayload({ is_recommended: 'oui' }, { partial: true }).code, 'INVALID_PLAN');
+  assert.strictEqual(parsePlanPayload({ sort_order: 10_001 }, { partial: true }).code, 'INVALID_PLAN');
+  assert.strictEqual(parsePlanPayload({ sort_order: -1 }, { partial: true }).code, 'INVALID_PLAN');
+}
 
 // ── Catalogue ──────────────────────────────────────────────────────────────
 assert.deepStrictEqual(parseFeaturePatch({ is_paid: false }).value, { is_paid: 0 });

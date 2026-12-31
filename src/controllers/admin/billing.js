@@ -14,6 +14,7 @@ const settings = require('../../services/billing/settings');
 const catalog = require('../../services/billing/catalog');
 const { scheduleActivation, scheduleGraceJobs } = require('../../services/billing/billingSchedule');
 const { enqueue } = require('../../services/jobQueue');
+const { invaliderContenu } = require('../../services/site/contenuSite');
 
 /** La phase vient de changer : l'échéance de chaque coche aussi (par lots, hors requête). */
 const recomputeBadgesLater = () => enqueue('verification_recompute_all', {})
@@ -171,11 +172,18 @@ const listBillingPlans = async (req, res) => {
   }
 };
 
+/**
+ * Les offres sont aussi celles d'alanyabox.com (GET /api/site/contenu) : prix,
+ * espace, taille d'un fichier, « Recommandé », ordre, et les textes qui les
+ * citent. Une écriture du catalogue vide le cache du contenu : le site la
+ * reprend à sa prochaine lecture (toutes les 30 s), pas 10 s plus tard.
+ */
 const createBillingPlan = async (req, res) => {
   const parsed = parsePlanPayload(req.body);
   if (!parsed.ok) return reject(res, parsed);
   try {
     const id = await catalog.createPlan(parsed.value, req.user.alanyaID);
+    invaliderContenu();
     const plans = await catalog.listPlans();
     res.status(201).json({ plan: plans.find((p) => p.id === id) ?? null });
   } catch (err) {
@@ -190,6 +198,7 @@ const updateBillingPlan = async (req, res) => {
   if (!parsed.ok) return reject(res, parsed);
   try {
     await catalog.updatePlan(id, parsed.value, req.user.alanyaID);
+    invaliderContenu();
     const plans = await catalog.listPlans();
     res.json({ plan: plans.find((p) => p.id === id) ?? null });
   } catch (err) {
@@ -210,6 +219,8 @@ const updateBillingFeature = async (req, res) => {
   if (!parsed.ok) return reject(res, parsed);
   try {
     await catalog.updateFeature(req.params.code, parsed.value);
+    // Le site liste les fonctions des offres, avec leur nom et leur description.
+    invaliderContenu();
     res.json({ features: await catalog.listFeatures() });
   } catch (err) {
     return sendError(res, err, 'fonctionnalité');

@@ -533,7 +533,11 @@ function parsePlanPayload(body, { partial = false } = {}) {
     value.currency = src.currency;
   }
 
-  for (const key of ['is_active', 'is_featured']) {
+  // is_featured : l'offre que donnent les codes d'activation et l'abonnement
+  // offert ; is_recommended : la marque « Recommandé » du site et de
+  // l'application (migration 131). Une seule offre porte chacune : en cocher
+  // une la retire des autres (catalog.js).
+  for (const key of ['is_active', 'is_featured', 'is_recommended']) {
     if (src[key] === undefined) continue;
     if (typeof src[key] !== 'boolean' && src[key] !== 0 && src[key] !== 1) {
       return bad('INVALID_PLAN', `${key} doit être un booléen`);
@@ -561,6 +565,21 @@ function parsePlanPayload(body, { partial = false } = {}) {
         return bad('INVALID_PLAN', 'safebox_bytes : un nombre d\'octets entre 0 et 100 Tio, ou null');
       }
       value.safebox_bytes = n;
+    }
+  }
+
+  // Taille maximale d'un fichier du coffre avec ce plan (migration 129) ; null
+  // = celle des réglages du coffre (« avec Plus »). Mêmes bornes que les
+  // réglages du coffre : de 1 Mio à 100 Gio.
+  if (src.safebox_max_file_bytes !== undefined) {
+    if (src.safebox_max_file_bytes === null || src.safebox_max_file_bytes === '') {
+      value.safebox_max_file_bytes = null;
+    } else {
+      const n = toStrictInt(src.safebox_max_file_bytes);
+      if (!Number.isInteger(n) || n < 1024 ** 2 || n > 100 * 1024 ** 3) {
+        return bad('INVALID_PLAN', 'safebox_max_file_bytes : un nombre d\'octets entre 1 Mio et 100 Gio, ou null');
+      }
+      value.safebox_max_file_bytes = n;
     }
   }
 

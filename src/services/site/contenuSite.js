@@ -90,6 +90,34 @@ const JETONS_DOCUMENTES = [
   { nom: 'maj', description: 'Dans le sous-titre d\'un document : sa date de publication' },
 ];
 
+/**
+ * Une offre payante telle que le site la montre, dans l'ordre du catalogue
+ * (`sort_order`, réglé dans le back-office) : le tableau est déjà trié.
+ *
+ * Espace et taille d'un fichier sont toujours des nombres : le site refuse un
+ * contenu où ils manquent, et garderait alors ses anciennes pages, prix
+ * compris. Un plan sans valeur propre donne ce que le coffre accorde
+ * vraiment (safebox/plusSpace.js) : l'espace de base, et la taille de
+ * fichier « avec abonnement » des réglages du coffre — comme l'application
+ * (safebox/service.js, offresEnVente).
+ */
+function offrePayante(p, coffre) {
+  const base = Number(coffre?.baseQuotaBytes) || null;
+  const fichierAbonne = Math.max(Number(coffre?.maxFileBytes) || 0, Number(coffre?.maxFileBytesPlus) || 0) || null;
+  return {
+    code: p.code,
+    nom: p.name_i18n?.fr || p.code,
+    prix: Number(p.price_amount),
+    devise: p.currency,
+    mois: Number(p.duration_months),
+    octets: p.safebox_bytes == null ? base : Number(p.safebox_bytes),
+    fichierMax: p.safebox_max_file_bytes == null ? fichierAbonne : Number(p.safebox_max_file_bytes),
+    vedette: Number(p.is_featured) === 1,
+    recommandee: Number(p.is_recommended) === 1,
+    fonctions: [...p.features].sort(),
+  };
+}
+
 async function lireOffres() {
   const [plans, fonctions, billing, coffre] = await Promise.all([
     catalog.listPlans({ activeOnly: true }),
@@ -99,18 +127,7 @@ async function lireOffres() {
   ]);
   const payantes = plans
     .filter((p) => Number(p.price_amount) > 0)
-    .map((p) => ({
-      code: p.code,
-      nom: p.name_i18n?.fr || p.code,
-      prix: Number(p.price_amount),
-      devise: p.currency,
-      mois: Number(p.duration_months),
-      octets: p.safebox_bytes == null ? null : Number(p.safebox_bytes),
-      fichierMax: p.safebox_max_file_bytes == null ? null : Number(p.safebox_max_file_bytes),
-      vedette: Number(p.is_featured) === 1,
-      recommandee: Number(p.is_recommended) === 1,
-      fonctions: [...p.features].sort(),
-    }));
+    .map((p) => offrePayante(p, coffre));
   const utilisees = new Set(payantes.flatMap((o) => o.fonctions));
   return {
     decouverte: {
@@ -281,4 +298,5 @@ module.exports = {
   enumerer,
   dateFr,
   jetonsDe,
+  offrePayante,
 };
