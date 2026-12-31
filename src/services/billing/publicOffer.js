@@ -43,12 +43,19 @@ const fiche = (p) => ({
 function offrePublique({
   settings, salePlan = null, plans = [], features = [], safebox = {},
 }) {
+  // Sans valeur propre, ce que le coffre accorde vraiment : mêmes replis que
+  // le site (site/contenuSite.js, offrePayante), pour ne jamais diverger.
+  const base = Number(safebox.baseQuotaBytes) || null;
+  const fichierAbonne = Math.max(
+    Number(safebox.maxFileBytes) || 0,
+    Number(safebox.maxFileBytesPlus) || 0,
+  ) || null;
   const payantes = plans
     .filter((p) => Number(p.is_active) === 1 && Number(p.price_amount) > 0)
     .map((p) => ({
       ...fiche(p),
-      safeboxBytes: octets(p.safebox_bytes),
-      maxFileBytes: octets(p.safebox_max_file_bytes),
+      safeboxBytes: octets(p.safebox_bytes) ?? base,
+      maxFileBytes: octets(p.safebox_max_file_bytes) ?? fichierAbonne,
       featured: Number(p.is_featured) === 1,
       recommended: Number(p.is_recommended) === 1,
       features: [...(p.features || [])].sort(),

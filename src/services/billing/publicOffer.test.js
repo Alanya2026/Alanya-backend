@@ -90,8 +90,15 @@ test('chaque offre : prix, durée, espace, plus gros fichier, marques et fonctio
   });
   assert.strictEqual(r.plans[2].recommended, true);
   const sansTaille = offrePublique({ settings: sources.settings, plans: [offre(9, 'x', 'X', 100)] });
-  assert.strictEqual(sansTaille.plans[0].safeboxBytes, null);
+  assert.strictEqual(sansTaille.plans[0].safeboxBytes, null, 'sans réglages du coffre : rien à reprendre');
   assert.strictEqual(sansTaille.plans[0].maxFileBytes, null);
+  const repli = offrePublique({
+    settings: sources.settings,
+    plans: [offre(9, 'x', 'X', 100)],
+    safebox: { baseQuotaBytes: Gio, maxFileBytes: 300 * 1024 ** 2, maxFileBytesPlus: 2 * Gio },
+  });
+  assert.strictEqual(repli.plans[0].safeboxBytes, Gio, 'comme le site : espace de base du coffre');
+  assert.strictEqual(repli.plans[0].maxFileBytes, 2 * Gio, 'comme le site : taille « avec abonnement »');
 });
 
 test('Découverte : jours et mois de l\'essai, espace et plus gros fichier du coffre gratuit', () => {
