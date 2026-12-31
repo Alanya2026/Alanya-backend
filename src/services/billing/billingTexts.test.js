@@ -78,6 +78,18 @@ for (const model of [1, 2]) {
   assert.ok(ann.en.includes(`(from ${fmtAmount(3800, 'en-GB')})`), ann.en);
 }
 
+// ── Régime essai : où s'abonner, sans code à saisir ────────────────────────
+// (l'APK du site seulement : les versions des stores ne devront pas le dire)
+for (const t of [
+  graceText({ model: 2, graceUntil: GRACE, price: 3800 }),
+  graceReminderText({ model: 2, graceUntil: GRACE, price: 3800 }),
+]) {
+  for (const l of langs) assert.ok(t[l].includes('alanyabox.com'), `${l} : le site où s'abonner — ${t[l]}`);
+  assert.ok(t.fr.includes('avec votre ID AlanyaBox'), t.fr);
+  assert.ok(t.en.includes('with your AlanyaBox ID') && t.zh.includes('AlanyaBox ID'), t.en);
+  assert.ok(!/code/i.test(t.fr) && !/code/i.test(t.en) && !t.zh.includes('代码'), `plus de code : ${t.fr}`);
+}
+
 // ── Montants ───────────────────────────────────────────────────────────────
 assert.ok(/^1\s?000 F$/.test(fmtAmount(1000, 'fr-FR').replace(/[  ]/g, ' ')));
 assert.strictEqual(fmtAmount(1000, 'en-GB'), '1,000 F');

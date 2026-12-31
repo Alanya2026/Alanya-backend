@@ -53,9 +53,9 @@ function graceText({ model, graceUntil, price }) {
   const p = (l) => fmtAmount(price, LOCALES[l]);
   if (Number(model) === BILLING_MODEL.TRIAL) {
     return {
-      fr: `AlanyaBox devient payant. Vous gardez tout gratuitement jusqu'au ${d('fr')}. Ensuite, vous recevrez toujours vos messages et vos appels, mais il faudra un abonnement d'un an (dès ${p('fr')}) pour envoyer des messages et appeler. Payez sur le site, puis entrez le code reçu dans l'application : vous pouvez le faire dès maintenant, votre année commencera à la fin de la période gratuite.`,
-      en: `AlanyaBox is becoming paid. Everything stays free until ${d('en')}. After that, you will still receive your messages and calls, but you will need a one-year subscription (from ${p('en')}) to send messages and make calls. Pay on the website, then enter the code you receive in the app: you can do it right now, your year will start when the free period ends.`,
-      zh: `AlanyaBox 即将收费。在 ${d('zh')} 之前一切仍然免费。之后您仍可接收消息和来电，但发送消息和拨打电话需要订阅一年（${p('zh')} 起）。请在网站付款，然后在应用中输入收到的代码：现在就可以操作，您的一年将从免费期结束时开始。`,
+      fr: `AlanyaBox devient payant. Vous gardez tout gratuitement jusqu'au ${d('fr')}. Ensuite, vous recevrez toujours vos messages et vos appels, mais il faudra un abonnement d'un an (dès ${p('fr')}) pour envoyer des messages et appeler. Abonnez-vous sur alanyabox.com avec votre ID AlanyaBox : vous pouvez le faire dès maintenant, votre année commencera à la fin de la période gratuite.`,
+      en: `AlanyaBox is becoming paid. Everything stays free until ${d('en')}. After that, you will still receive your messages and calls, but you will need a one-year subscription (from ${p('en')}) to send messages and make calls. Subscribe on alanyabox.com with your AlanyaBox ID: you can do it right now, your year will start when the free period ends.`,
+      zh: `AlanyaBox 即将收费。在 ${d('zh')} 之前一切仍然免费。之后您仍可接收消息和来电，但发送消息和拨打电话需要订阅一年（${p('zh')} 起）。请在 alanyabox.com 使用您的 AlanyaBox ID 订阅：现在就可以操作，您的一年将从免费期结束时开始。`,
     };
   }
   return {
@@ -75,9 +75,9 @@ function graceReminderText({ model, graceUntil, price }) {
   const p = (l) => fmtAmount(price, LOCALES[l]);
   if (Number(model) === BILLING_MODEL.TRIAL) {
     return {
-      fr: `Plus que 7 jours : après le ${d('fr')}, il faudra un abonnement (dès ${p('fr')} / an) pour envoyer des messages et appeler. Vous continuerez à tout recevoir. Déjà abonné ? Rien à faire.`,
-      en: `7 days left: after ${d('en')}, you will need a subscription (from ${p('en')} / year) to send messages and make calls. You will still receive everything. Already subscribed? Nothing to do.`,
-      zh: `还剩 7 天：${d('zh')} 之后，发送消息和拨打电话需要订阅（每年 ${p('zh')} 起）。您仍可接收一切。已经订阅？无需任何操作。`,
+      fr: `Plus que 7 jours : après le ${d('fr')}, il faudra un abonnement (dès ${p('fr')} / an) pour envoyer des messages et appeler. Abonnez-vous sur alanyabox.com avec votre ID AlanyaBox. Vous continuerez à tout recevoir. Déjà abonné ? Rien à faire.`,
+      en: `7 days left: after ${d('en')}, you will need a subscription (from ${p('en')} / year) to send messages and make calls. Subscribe on alanyabox.com with your AlanyaBox ID. You will still receive everything. Already subscribed? Nothing to do.`,
+      zh: `还剩 7 天：${d('zh')} 之后，发送消息和拨打电话需要订阅（每年 ${p('zh')} 起）。请在 alanyabox.com 使用您的 AlanyaBox ID 订阅。您仍可接收一切。已经订阅？无需任何操作。`,
     };
   }
   return {
