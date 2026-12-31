@@ -1,13 +1,15 @@
 const { ACCOUNT_TYPE } = require('../constants/accountTypes');
 
-const OFFICIAL_BRAND = 'alanya';
-const OFFICIAL_PREFIXES = ['alanya support', 'alanya news'];
+// L'application s'appelle AlanyaBox depuis le 31/12/2026. « Alanya » reste
+// réservé : l'ancien nom libéré servirait à se faire passer pour l'équipe.
+const OFFICIAL_BRANDS = ['alanyabox', 'alanya box', 'alanya'];
+const OFFICIAL_PREFIXES = OFFICIAL_BRANDS.flatMap((b) => [`${b} support`, `${b} news`]);
 
 const HOMOGLYPH_MAP = {
   а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x',
   Α: 'a', Β: 'b', Ε: 'e', Η: 'h', Ι: 'i', Κ: 'k', Μ: 'm',
   Ν: 'n', Ο: 'o', Ρ: 'p', Τ: 't', Χ: 'x',
-  Ａ: 'a', ａ: 'a', ｌ: 'l', ｎ: 'n', ｙ: 'y',
+  Ａ: 'a', ａ: 'a', ｌ: 'l', ｎ: 'n', ｙ: 'y', ｂ: 'b', ｏ: 'o', ｘ: 'x',
 };
 
 const normalizeForGuard = (value) => {
@@ -20,12 +22,12 @@ const normalizeForGuard = (value) => {
 };
 
 const isReservedBrand = (normalized) => {
-  if (normalized === OFFICIAL_BRAND) return true;
+  if (OFFICIAL_BRANDS.includes(normalized)) return true;
   return OFFICIAL_PREFIXES.some((p) => normalized === p || normalized.startsWith(`${p} `));
 };
 
 const isAllowedOfficialName = (normalized) => {
-  if (normalized === OFFICIAL_BRAND) return true;
+  if (OFFICIAL_BRANDS.includes(normalized)) return true;
   return OFFICIAL_PREFIXES.some((p) => normalized === p || normalized.startsWith(`${p} `));
 };
 
@@ -46,7 +48,7 @@ const guardDisplayNames = (input = {}) => {
       return {
         ok: false,
         code: 'RESERVED_BRAND_NAME',
-        message: `Le ${field} « ${raw} » est réservé au compte officiel Alanya`,
+        message: `Le ${field} « ${raw} » est réservé au compte officiel AlanyaBox`,
         field,
       };
     }

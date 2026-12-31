@@ -16,7 +16,7 @@ const SALT_ROUNDS = 10;
  * c'est le seul palier qui dispense d'une adresse e-mail.
  */
 const OFFICIAL_IDENTITY = Object.freeze({
-  nom: 'Alanya',
+  nom: 'AlanyaBox',
   pseudo: 'alanya',
   alanyaPhone: '000',
   idPays: 10,
@@ -83,7 +83,7 @@ const createOfficialAccount = async (req, res) => {
       });
     }
 
-    // Le seul compte autorisé à porter « Alanya » — le garde refuse ce nom
+    // Le seul compte autorisé à porter « AlanyaBox » (et l'ancien « Alanya ») — le garde refuse ces noms
     // partout ailleurs, homoglyphes cyrilliques compris.
     const nameGuard = guardDisplayNames({
       nom: OFFICIAL_IDENTITY.nom,

@@ -41,21 +41,21 @@ const FAILURE_TEXT = {
 
 /** Même chose pour l'achat d'un numéro : ce qui n'a pas eu lieu, c'est le changement. */
 const PHONE_FAILURE_TEXT = {
-  INSUFFICIENT_FUNDS: 'Solde insuffisant : votre numéro Alanya n\'a pas changé.',
-  USER_DECLINED: 'Le paiement a été refusé sur le téléphone. Votre numéro Alanya n\'a pas changé.',
-  TIMEOUT: 'Aucune confirmation n\'est arrivée à temps. Votre numéro Alanya n\'a pas changé.',
+  INSUFFICIENT_FUNDS: 'Solde insuffisant : votre numéro AlanyaBox n\'a pas changé.',
+  USER_DECLINED: 'Le paiement a été refusé sur le téléphone. Votre numéro AlanyaBox n\'a pas changé.',
+  TIMEOUT: 'Aucune confirmation n\'est arrivée à temps. Votre numéro AlanyaBox n\'a pas changé.',
 };
 
 const messages = {
   reminder: ({ daysLeft, autoRenew, model }) => (isTrial(model)
     ? {
       type: 'billing_reminder',
-      title: daysLeft <= 1 ? 'Votre abonnement Alanya prend fin demain' : `Votre abonnement Alanya prend fin dans ${daysLeft} jours`,
+      title: daysLeft <= 1 ? 'Votre abonnement AlanyaBox prend fin demain' : `Votre abonnement AlanyaBox prend fin dans ${daysLeft} jours`,
       body: 'Prenez un nouveau code sur le site pour continuer à envoyer des messages et à appeler.',
     }
     : {
       type: 'billing_reminder',
-      title: daysLeft <= 1 ? 'Alanya Plus prend fin demain' : `Alanya Plus prend fin dans ${daysLeft} jours`,
+      title: daysLeft <= 1 ? 'AlanyaBox Plus prend fin demain' : `AlanyaBox Plus prend fin dans ${daysLeft} jours`,
       body: autoRenew
         ? 'Le renouvellement automatique vous demandera de confirmer le paiement la veille.'
         : 'Renouvelez pour garder vos fonctionnalités et votre coche.',
@@ -74,23 +74,23 @@ const messages = {
   }),
   renewalRequested: ({ brand, amount }) => ({
     type: 'billing_reminder',
-    title: 'Renouvellement d\'Alanya Plus',
+    title: 'Renouvellement d\'AlanyaBox Plus',
     body: `${brand} vous demande de confirmer ${amount} F avec votre code.`,
   }),
   expired: ({ purgeAfter, model }) => (isTrial(model)
     ? {
       type: 'billing_expired',
-      title: 'Votre abonnement Alanya a pris fin',
+      title: 'Votre abonnement AlanyaBox a pris fin',
       body: `Vous recevez toujours vos messages et vos appels, mais vous ne pouvez plus envoyer ni appeler. Entrez un nouveau code pour reprendre. Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}.`,
     }
     : {
       type: 'billing_expired',
-      title: 'Alanya Plus a pris fin',
+      title: 'AlanyaBox Plus a pris fin',
       body: `Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}. Réabonnez-vous pour tout retrouver.`,
     }),
   purgeWarning: ({ purgeAfter }) => ({
     type: 'billing_purge_warning',
-    title: `Vos données Alanya Plus seront effacées le ${fmtDay(purgeAfter)}`,
+    title: `Vos données AlanyaBox Plus seront effacées le ${fmtDay(purgeAfter)}`,
     body: 'Historique des trajets, sonneries par liste, anciens médias gardés sur le serveur, '
       + 'et fichiers du coffre-fort au-delà de l\'espace gratuit (les plus récents d\'abord). '
       + 'Réabonnez-vous d\'ici là pour les garder.',
@@ -98,18 +98,18 @@ const messages = {
   paymentSucceeded: ({ until }) => ({
     type: 'payment_succeeded',
     title: 'Paiement confirmé',
-    body: `Alanya Plus est actif jusqu'au ${fmtDay(until)}.`,
+    body: `AlanyaBox Plus est actif jusqu'au ${fmtDay(until)}.`,
   }),
   paymentFailed: ({ failureCode, product = 'plus' }) => ({
     type: 'payment_failed',
     title: 'Paiement non abouti',
     body: product === 'phone'
-      ? PHONE_FAILURE_TEXT[failureCode] || 'Le paiement n\'a pas pu aboutir. Votre numéro Alanya n\'a pas changé.'
+      ? PHONE_FAILURE_TEXT[failureCode] || 'Le paiement n\'a pas pu aboutir. Votre numéro AlanyaBox n\'a pas changé.'
       : FAILURE_TEXT[failureCode] || 'Le paiement n\'a pas pu aboutir. Vous pouvez réessayer.',
   }),
   phoneChanged: ({ phone }) => ({
     type: 'payment_succeeded',
-    title: 'Nouveau numéro Alanya',
+    title: 'Nouveau numéro AlanyaBox',
     body: `Votre numéro est maintenant le ${formatDisplay(phone)}. C'est lui qui sert à vous connecter.`,
   }),
   phoneCredit: () => ({

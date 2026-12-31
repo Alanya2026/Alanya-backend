@@ -46,17 +46,17 @@ const _notifyCredentials = async ({ email, nom, alanyaPhone, password }) => {
   const text =
     `Bonjour ${nom || 'utilisateur'},\n\n` +
     `Votre compte ${_appName} a été créé.\n\n` +
-    `Téléphone Alanya : ${formatted}\n` +
+    `Téléphone AlanyaBox : ${formatted}\n` +
     `Mot de passe : ${password}\n\n` +
     `Conservez ces informations en lieu sûr.\n`;
   const html = renderHtmlEmail({
     title: subject,
-    preheader: `Téléphone Alanya : ${formatted}`,
+    preheader: `Téléphone AlanyaBox : ${formatted}`,
     eyebrow: _appName,
     heading: 'Vos identifiants de connexion',
     intro: `Bonjour ${escapeHtml(nom || 'utilisateur')}, votre compte a été créé par un administrateur.`,
     bodyHtml: `
-      <p><strong>Téléphone Alanya</strong><br><span style="font-size:22px;font-weight:700;letter-spacing:.12em">${escapeHtml(formatted)}</span></p>
+      <p><strong>Téléphone AlanyaBox</strong><br><span style="font-size:22px;font-weight:700;letter-spacing:.12em">${escapeHtml(formatted)}</span></p>
       <p><strong>Mot de passe</strong><br><code>${escapeHtml(password)}</code></p>
       <p>Conservez ces informations en lieu sûr.</p>`,
     accent: '#1f2937',
@@ -75,7 +75,7 @@ const _notifyPhoneChange = async ({ user, oldPhone, newPhone }) => {
 
   await sendToUser(user.alanyaID, {
     type: 'account',
-    title: 'Numéro Alanya modifié',
+    title: 'Numéro AlanyaBox modifié',
     body: `Nouveau numéro : ${formatDisplay(newPhone)}`,
     event: 'phone_change',
     oldPhone,

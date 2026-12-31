@@ -224,7 +224,7 @@ const contentDe = (o) => JSON.stringify({ v: 1, pack: 'mboa', sid: 4812, emoji: 
     assert.deepStrictEqual(Object.keys(r).sort(), ['content', 'mediaName', 'mediaUrl']);
     await refus(resolveStickerFields({ type: 10, content: '', senderID: 7 }, deps()), 'STICKER_INVALID_PAYLOAD', 'type 10 sans contenu');
     assert.deepStrictEqual(toSocketError(new StickerMessageError('SUBSCRIPTION_REQUIRED', { feature: 'stickers_premium' })),
-      { code: 'SUBSCRIPTION_REQUIRED', message: 'Pack réservé à Alanya Plus', feature: 'stickers_premium' });
+      { code: 'SUBSCRIPTION_REQUIRED', message: 'Pack réservé à AlanyaBox Plus', feature: 'stickers_premium' });
   }
 
   // ── Réglages illisibles : 503 retryable, jamais un STICKER_* terminal ────

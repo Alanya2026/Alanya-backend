@@ -223,7 +223,7 @@ async function ticketSonnerie(req, res) {
 
   const entitlements = await entitlementsOrNull(alanyaID);
   if (entitlements && entitlements.features[FEATURE.LIST_RINGTONES] === false) {
-    return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée à Alanya Plus', {
+    return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée à AlanyaBox Plus', {
       feature: FEATURE.LIST_RINGTONES,
     });
   }

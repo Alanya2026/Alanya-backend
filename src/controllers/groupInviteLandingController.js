@@ -18,7 +18,7 @@ const {
 } = require('../utils/landingPage');
 
 const pageIntrouvable = () => page({
-  titre: 'Lien Alanya indisponible',
+  titre: 'Lien AlanyaBox indisponible',
   corps: `
     <div class="initiale">?</div>
     <h1>Ce lien ne fonctionne plus</h1>
@@ -34,16 +34,16 @@ function pageGroupe({ nom, memberCount, token }) {
   const lienApp = `${APP_SCHEME}://group/${encodeURIComponent(token)}`;
   const initiale = Array.from(nom)[0] || '?';
   return page({
-    titre: `${nom} — groupe Alanya`,
+    titre: `${nom} — groupe AlanyaBox`,
     corps: `
     <div class="initiale">${esc(initiale.toUpperCase())}</div>
     <p class="pseudo">Vous êtes invité à rejoindre</p>
     <h1>${esc(nom)}</h1>
     <p class="ident">Groupe · ${esc(libelleMembres(memberCount))}</p>
-    <a class="bouton" href="${esc(lienApp)}">Ouvrir dans Alanya</a>
+    <a class="bouton" href="${esc(lienApp)}">Ouvrir dans AlanyaBox</a>
     ${boutonsStore()}
     <p class="note">
-      Après l'installation, rouvrez ce lien : Alanya vous proposera de rejoindre
+      Après l'installation, rouvrez ce lien : AlanyaBox vous proposera de rejoindre
       le groupe. Cette page ne vous inscrit à rien.
     </p>`,
   });

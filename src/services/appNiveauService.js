@@ -20,7 +20,7 @@ const { getSecuritySettings } = require('./securitySettingsService');
 
 const EN_TETE = 'x-alanya-niveau';
 const CODE = 'APP_MISE_A_JOUR_REQUISE';
-const MESSAGE = 'Mettez à jour Alanya pour continuer';
+const MESSAGE = 'Mettez à jour AlanyaBox pour continuer';
 
 /** Niveau déclaré par une valeur reçue ; 0 si absent ou illisible. */
 function lireNiveau(valeur) {

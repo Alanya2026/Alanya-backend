@@ -21,7 +21,7 @@ function requireFeature(featureCode, { unless } = {}) {
     const entitlements = await entitlementsOrNull(req.user.alanyaID);
     if (entitlements && entitlements.features[featureCode] === false) {
       if (unless && await unless(req).catch(() => false)) return next();
-      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée à Alanya Plus', {
+      return fail(res, 403, 'SUBSCRIPTION_REQUIRED', 'Fonctionnalité réservée à AlanyaBox Plus', {
         feature: featureCode,
       });
     }

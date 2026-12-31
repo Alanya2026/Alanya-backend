@@ -29,7 +29,7 @@ const generic = applyPreviewPolicy(
   { previewMode: 'generic' },
   { title: 'Alice', body: 'Secret', senderName: 'Alice', isGroup: false },
 );
-assert.strictEqual(generic.title, 'Alanya');
+assert.strictEqual(generic.title, 'AlanyaBox');
 assert.strictEqual(generic.body, 'Nouveau message');
 
 // preview sender_only (groupe) : titre = nom groupe ou expéditeur selon policy

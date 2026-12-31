@@ -27,7 +27,7 @@ const {
 const LANGUE_PAGE = 'fr';
 
 const pageIntrouvable = () => page({
-  titre: 'Lien Alanya indisponible',
+  titre: 'Lien AlanyaBox indisponible',
   corps: `
     <div class="initiale">?</div>
     <h1>Ce lien n'est plus valide</h1>
@@ -49,15 +49,15 @@ function pagePack({ nom, count, token }) {
   const lienApp = `${APP_SCHEME}://sticker/${encodeURIComponent(token)}`;
   const initiale = Array.from(nom)[0] || '?';
   return page({
-    titre: `${nom} — stickers Alanya`,
+    titre: `${nom} — stickers AlanyaBox`,
     corps: `
     <div class="initiale">${esc(initiale.toUpperCase())}</div>
     <h1>${esc(nom)}</h1>
     <p class="ident">${esc(libelleCompte(count))}</p>
-    <a class="bouton" href="${esc(lienApp)}">Ouvrir dans Alanya</a>
+    <a class="bouton" href="${esc(lienApp)}">Ouvrir dans AlanyaBox</a>
     ${boutonsStore()}
     <p class="note">
-      Ouvrez ce lien depuis votre téléphone : Alanya vous proposera d'ajouter ce
+      Ouvrez ce lien depuis votre téléphone : AlanyaBox vous proposera d'ajouter ce
       pack à vos stickers.
     </p>`,
   });

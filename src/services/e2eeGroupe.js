@@ -508,9 +508,9 @@ async function refusChiffreGroupe(conversationID, chiffre, conn = pool) {
  * Un ou plusieurs comptes ajoutés par un membre ; soi-même par un lien.
  */
 const MESSAGE_MISE_A_JOUR = {
-  un: 'Ce membre doit d\'abord mettre à jour Alanya',
-  plusieurs: 'Ces membres doivent d\'abord mettre à jour Alanya',
-  soi: 'Mettez d\'abord à jour Alanya pour rejoindre ce groupe',
+  un: 'Ce membre doit d\'abord mettre à jour AlanyaBox',
+  plusieurs: 'Ces membres doivent d\'abord mettre à jour AlanyaBox',
+  soi: 'Mettez d\'abord à jour AlanyaBox pour rejoindre ce groupe',
 };
 
 /**

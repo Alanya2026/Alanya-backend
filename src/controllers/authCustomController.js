@@ -304,7 +304,7 @@ const login = async (req, res) => {
     const { alanyaPhone, password, fcm_token, device_ID, hardware_id, device_model, os_system } = req.body;
 
     if (!alanyaPhone || !password) {
-      return res.status(400).json({ error: 'Alanya phone et mot de passe requis', code: 'PASSWORD_REQUIRED' });
+      return res.status(400).json({ error: 'ID AlanyaBox et mot de passe requis', code: 'PASSWORD_REQUIRED' });
     }
 
     // Sans identifiant d'appareil, aucune ligne `appareils` n'est créée : la
@@ -544,7 +544,7 @@ const sendOtpEmail = async ({
   preheader,
   footerNote,
 }) => {
-  const appName = process.env.APP_NAME || 'Alanya';
+  const appName = process.env.APP_NAME || 'AlanyaBox';
   const supportEmail = process.env.SUPPORT_EMAIL || process.env.MAIL_FROM || process.env.SMTP_FROM || 'support@example.com';
   const expiryMin = Number(process.env.OTP_EXPIRY_MIN || 10);
 
@@ -585,7 +585,7 @@ const sendOtpEmail = async ({
 };
 
 const sendPasswordResetOTP = async (email, otp) => {
-  const appName = process.env.APP_NAME || 'Alanya';
+  const appName = process.env.APP_NAME || 'AlanyaBox';
   await sendOtpEmail({
     to: email,
     subject: `Réinitialisation de votre mot de passe ${appName}`,
@@ -597,7 +597,7 @@ const sendPasswordResetOTP = async (email, otp) => {
 };
 
 const sendEmailChangeOTP = async (email, otp) => {
-  const appName = process.env.APP_NAME || 'Alanya';
+  const appName = process.env.APP_NAME || 'AlanyaBox';
   await sendOtpEmail({
     to: email,
     subject: `Vérification de votre adresse email ${appName}`,
@@ -1233,7 +1233,7 @@ const validateRecoveryCode = async (req, res) => {
     const { alanyaPhone, recoveryCode: saisie } = req.body;
 
     if (!alanyaPhone || !saisie) {
-      return res.status(400).json({ error: 'Numéro Alanya et code de récupération requis', code: 'PHONE_REQUIRED' });
+      return res.status(400).json({ error: 'Numéro AlanyaBox et code de récupération requis', code: 'PHONE_REQUIRED' });
     }
 
     // Réponse volontairement identique pour « numéro inconnu », « aucun code » et

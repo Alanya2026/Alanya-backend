@@ -51,7 +51,7 @@ const ERREURS = Object.freeze({
   STICKER_NOT_FOUND: { status: 404, message: 'Sticker introuvable' },
   STICKER_PACK_UNAVAILABLE: { status: 404, message: 'Pack de stickers indisponible' },
   STICKER_INVALID_PAYLOAD: { status: 400, message: 'Sticker invalide' },
-  SUBSCRIPTION_REQUIRED: { status: 403, message: 'Pack réservé à Alanya Plus' },
+  SUBSCRIPTION_REQUIRED: { status: 403, message: 'Pack réservé à AlanyaBox Plus' },
   // Base des réglages illisible (panne, migration non jouée) : retryable, le
   // client rejoue. Jamais un `STICKER_*` terminal. Code général déjà existant.
   SERVICE_UNAVAILABLE: { status: 503, message: 'Service temporairement indisponible' },

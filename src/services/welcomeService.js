@@ -898,7 +898,7 @@ async function deliverWelcome(alanyaID, { locale = 'fr' } = {}) {
 
   if (delivery) {
     const officialId = await getOfficialAccountId();
-    let officialName = 'Alanya';
+    let officialName = 'AlanyaBox';
     let officialAvatar = '';
     if (officialId) {
       const [[u]] = await pool.execute(
@@ -963,7 +963,7 @@ async function deliverWelcome(alanyaID, { locale = 'fr' } = {}) {
         conversationId: dup.conversID,
         configId: dup.config_id,
         senderId: officialId,
-        senderName: officialUser?.nom || 'Alanya',
+        senderName: officialUser?.nom || 'AlanyaBox',
         senderAvatar: officialUser?.avatarUrl || '',
         messageCount: 0,
         statusDelivered: welcomeStatus.delivered,
@@ -1046,7 +1046,7 @@ async function deliverWelcome(alanyaID, { locale = 'fr' } = {}) {
   }
 
   const lastBody = lastPreview || 'Message de bienvenue';
-  await notifyNewMessage(conversID, officialId, officialUser?.nom || 'Alanya', {
+  await notifyNewMessage(conversID, officialId, officialUser?.nom || 'AlanyaBox', {
     content: lastBody,
     type: lastType,
     msgID: 0,
@@ -1061,7 +1061,7 @@ async function deliverWelcome(alanyaID, { locale = 'fr' } = {}) {
     conversationId: conversID,
     configId: config.id,
     senderId: officialId,
-    senderName: officialUser?.nom || 'Alanya',
+    senderName: officialUser?.nom || 'AlanyaBox',
     senderAvatar: officialUser?.avatarUrl || '',
     messageCount,
     statusDelivered: welcomeStatus.delivered,

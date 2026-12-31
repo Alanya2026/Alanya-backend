@@ -57,7 +57,7 @@ const _buildApnsConfig = (data) => {
   const aps = { 'content-available': 1 };
   if (showAlert && (data.title || data.body)) {
     aps.alert = {
-      title: data.title || 'Alanya',
+      title: data.title || 'AlanyaBox',
       body: data.body || '',
     };
     if (data.soundEnabled !== '0') {
@@ -165,7 +165,7 @@ const sendDataOnlyNotification = async (fcmToken, data = {}, meta = {}) => {
     // l'accusé de remise, qui doit partir sans attendre la sortie de Doze.
     if (!silent && isVisible && (data.title || data.body) && !androidNativeDataOnly) {
       message.notification = {
-        title: data.title || 'Alanya',
+        title: data.title || 'AlanyaBox',
         body: data.body || '',
       };
       // Tag distinct obligatoire : sans tag, FCM réutilise l'id 0 et chaque

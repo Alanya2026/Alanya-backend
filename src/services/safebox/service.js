@@ -2237,7 +2237,7 @@ function createSafeboxService({
   async function elementDuLot(s, itemId) {
     const id = R.parseId(itemId);
     if (!id) {
-      throw new SafeboxError('SAFEBOX_SHARE_ITEM_REQUIRED', 400, 'Mettez à jour Alanya pour ouvrir ce partage');
+      throw new SafeboxError('SAFEBOX_SHARE_ITEM_REQUIRED', 400, 'Mettez à jour AlanyaBox pour ouvrir ce partage');
     }
     const [[item]] = await db.query('SELECT * FROM safebox_share_item WHERE id = ? AND share_id = ?', [id, s.id]);
     if (!item) throw introuvable();
@@ -2491,7 +2491,7 @@ function createSafeboxService({
     // toujours le niveau (0 sans en-tête) ; null seulement pour un appel interne.
     if (Number(s.no_save || 0) && Number(s.sender_id) !== Number(alanyaID)
         && query.niveau != null && Number(query.niveau) < C.NIVEAU_APP_SANS_ENREGISTREMENT) {
-      throw new SafeboxError('SAFEBOX_SHARE_UPDATE_REQUIRED', 403, 'Mettez à jour Alanya pour ouvrir ce partage',
+      throw new SafeboxError('SAFEBOX_SHARE_UPDATE_REQUIRED', 403, 'Mettez à jour AlanyaBox pour ouvrir ce partage',
         { niveauMin: C.NIVEAU_APP_SANS_ENREGISTREMENT });
     }
     const cible = estLot(s) ? await elementDuLot(s, query.item) : fichier;
