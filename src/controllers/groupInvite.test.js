@@ -167,7 +167,8 @@ const groupe = (id, opts = {}) => {
   assert.strictEqual(r.statusCode, 200);
   const jeton1 = r.body.token;
   assert.ok(svc.TOKEN_RE.test(jeton1), 'jeton de 16 caractères base64url');
-  assert.strictEqual(r.body.url, `https://www.alanya237.com/g/${jeton1}`);
+  // Lot 7 : les liens partagés vont sur le site (QR_BASE_URL non posé).
+  assert.strictEqual(r.body.url, `https://alanyabox.com/g/${jeton1}`);
   r = await appeler(ctrl.getInviteLink, { user: 1, membership: adhesion(10, 1) });
   assert.strictEqual(r.body.token, jeton1, 'le lien est stable');
 
@@ -281,7 +282,7 @@ const groupe = (id, opts = {}) => {
   const html = landing.pageGroupe({ nom: '<script>x</script>', memberCount: 3, token: jeton });
   assert.ok(!html.includes('<script>x'), 'nom échappé');
   assert.ok(html.includes(`alanya://group/${jeton}`));
-  assert.ok(html.includes('3 membres'));
+  assert.ok(html.includes('3\u00a0membres'));
   const envoi = (statut) => ({
     statut: null, entetes: {}, html: '',
     status(s) { this.statut = s; return this; },
@@ -309,6 +310,12 @@ const groupe = (id, opts = {}) => {
   assert.strictEqual(r.body.type, 'group');
   assert.strictEqual(r.body.token, jeton);
   assert.strictEqual(r.body.state, 'full');
+  // Nouveau domaine des liens, et QR déjà imprimés sur l'ancien : même résolution.
+  for (const hote of ['https://alanyabox.com', 'https://www.alanya237.com']) {
+    r = await appeler(resolveQr, { user: 4, body: { payload: `${hote}/g/${jeton}` } });
+    assert.strictEqual(r.body.type, 'group', hote);
+    assert.strictEqual(r.body.token, jeton, hote);
+  }
   r = await appeler(resolveQr, { user: 4, body: { payload: `https://www.alanya237.com/g/${jeton1}` } });
   assert.strictEqual(r.statusCode, 404);
 

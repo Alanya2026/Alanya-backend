@@ -2,12 +2,20 @@
 // d'un lien de partage de pack de stickers (`/s/<jeton>`) et les deux fichiers
 // d'association qui permettront aux liens https d'ouvrir directement l'app.
 // Servies à la racine du domaine, hors /api.
+//
+// Depuis le lot 7, les pages de liens sont servies sous alanyabox.com, par le
+// relais nginx du site (en-tête Host : private.alanya.cloud). Demandées sur
+// l'ancien nom (www.alanya237.com, relayé par l'ancien VPS), elles redirigent
+// vers le même chemin sur alanyabox.com. Les fichiers d'association, eux,
+// restent servis sur tous les noms : les applications déjà installées
+// vérifient www.alanya237.com.
 
 const express = require('express');
 const router = express.Router();
 const { showIdentityLanding, showContactLanding } = require('../controllers/qrLandingController');
 const { showStickerShareLanding } = require('../controllers/stickerLandingController');
 const { showGroupInviteLanding } = require('../controllers/groupInviteLandingController');
+const { redirigerAncienHote } = require('../utils/adressesPubliques');
 
 // Identifiants Android, séparés par des virgules. L'app passe de
 // com.alanya237.alanya à com.alanyabox.com : les deux restent associés tant
@@ -31,16 +39,16 @@ const ANDROID_SHA256 = (process.env.QR_ANDROID_SHA256 || '')
 const IOS_TEAM_ID = process.env.QR_IOS_TEAM_ID || '';
 
 /** Code contact éphémère (comptes personnels) — cible des QR `…/q/c/<jeton>`. */
-router.get('/q/c/:token', showContactLanding);
+router.get('/q/c/:token', redirigerAncienHote, showContactLanding);
 
 /** Code permanent (futurs comptes business) — cible des QR `…/q/u/<jeton>`. */
-router.get('/q/u/:token', showIdentityLanding);
+router.get('/q/u/:token', redirigerAncienHote, showIdentityLanding);
 
 /** Lien de partage d'un pack de stickers — cible des liens `…/s/<jeton>`. */
-router.get('/s/:token', showStickerShareLanding);
+router.get('/s/:token', redirigerAncienHote, showStickerShareLanding);
 
 /** Lien d'invitation de groupe — cible des liens et QR `…/g/<jeton>`. */
-router.get('/g/:token', showGroupInviteLanding);
+router.get('/g/:token', redirigerAncienHote, showGroupInviteLanding);
 
 /** Android App Links (aucune restriction de chemin : `/s/`, `/q/` et `/g/` sont couverts). */
 router.get('/.well-known/assetlinks.json', (_req, res) => {

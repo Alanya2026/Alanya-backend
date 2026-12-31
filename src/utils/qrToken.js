@@ -12,7 +12,11 @@ const generateOpaqueToken = (bytes = 16) => crypto.randomBytes(bytes).toString('
 // deux. Deux constantes séparées ont déjà divergé une fois — poser QR_BASE_URL
 // ne déplaçait que les QR d'identité, laissant les QR de connexion sur
 // l'ancien domaine.
-const QR_BASE_URL = (process.env.QR_BASE_URL || 'https://www.alanya237.com').replace(/\/+$/, '');
+//
+// Depuis le lot 7 : l'hôte du site, alanyabox.com, sauf QR_BASE_URL (voir
+// utils/adressesPubliques). La lecture d'un code ne regarde pas l'hôte : les
+// codes déjà en circulation sous www.alanya237.com restent valables.
+const { LIENS_URL: QR_BASE_URL } = require('./adressesPubliques');
 
 /** URL encodée dans le QR d'identité d'un compte (users.qr_public_id). */
 const identityPayload = (qrPublicId) => `${QR_BASE_URL}/q/u/${qrPublicId}`;

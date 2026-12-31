@@ -3,7 +3,7 @@
 // L'application partage `alanya://sticker/<jeton>`, que les messageries ne
 // rendent pas cliquable ; le lien partagé est donc `https://<domaine>/s/<jeton>`
 // et cette page fait la passerelle : nom du pack, nombre de stickers, bouton
-// « Ouvrir dans Alanya » (schéma applicatif) et repli vers les boutiques.
+// « Ouvrir dans AlanyaBox » (schéma applicatif) et repli vers les boutiques.
 //
 // Comme la page QR : publique, sans compte, ELLE N'INSTALLE RIEN. L'installation
 // est faite par l'app, authentifiée, via `POST /api/stickers/share/:token/add`.
@@ -21,53 +21,37 @@ const { apercuPartagePublic } = require('../services/stickerPackService');
 const { peutCreerStickers } = require('../services/stickerSettingsService');
 const { resoudre } = require('../utils/stickerI18n');
 const {
-  APP_SCHEME, esc, page, boutonsStore,
+  APP_SCHEME, INSEC, pageLien, pageExpiree, envoyerPage,
 } = require('../utils/landingPage');
 
 const LANGUE_PAGE = 'fr';
 
-const pageIntrouvable = () => page({
+const pageIntrouvable = () => pageExpiree({
   titre: 'Lien AlanyaBox indisponible',
-  corps: `
-    <div class="initiale">?</div>
-    <h1>Ce lien n'est plus valide</h1>
-    <p class="note">
-      Le pack a peut-être cessé d'être partagé par son propriétaire. Demandez-lui
-      de vous envoyer un nouveau lien.
-    </p>`,
+  h1: "Ce lien n'est plus valide",
+  note: "Le pack a peut-être cessé d'être partagé par son propriétaire. Demandez-lui "
+    + 'de vous envoyer un nouveau lien.',
 });
 
 /** « 1 sticker » / « 12 stickers ». */
-const libelleCompte = (n) => `${n} sticker${n > 1 ? 's' : ''}`;
+const libelleCompte = (n) => `${n}${INSEC}sticker${n > 1 ? 's' : ''}`;
 
 /**
- * Page d'un pack. `nom` vient de la base : tout passe par `esc`. Le jeton, déjà
+ * Page d'un pack. `nom` vient de la base : la page l'échappe. Le jeton, déjà
  * validé (24 caractères sûrs), est encodé puis échappé comme n'importe quelle
  * valeur d'attribut.
  */
 function pagePack({ nom, count, token }) {
-  const lienApp = `${APP_SCHEME}://sticker/${encodeURIComponent(token)}`;
-  const initiale = Array.from(nom)[0] || '?';
-  return page({
-    titre: `${nom} — stickers AlanyaBox`,
-    corps: `
-    <div class="initiale">${esc(initiale.toUpperCase())}</div>
-    <h1>${esc(nom)}</h1>
-    <p class="ident">${esc(libelleCompte(count))}</p>
-    <a class="bouton" href="${esc(lienApp)}">Ouvrir dans AlanyaBox</a>
-    ${boutonsStore()}
-    <p class="note">
-      Ouvrez ce lien depuis votre téléphone : AlanyaBox vous proposera d'ajouter ce
-      pack à vos stickers.
-    </p>`,
+  return pageLien({
+    titre: `${nom} · stickers AlanyaBox`,
+    classe: 'sticker',
+    nom,
+    details: `\n    <p class="ident">${libelleCompte(Number(count) || 0)}</p>`,
+    lienApp: `${APP_SCHEME}://sticker/${encodeURIComponent(token)}`,
+    note: `Ouvrez ce lien depuis votre téléphone${INSEC}: AlanyaBox vous proposera d'ajouter ce `
+      + 'pack à vos stickers.',
   });
 }
-
-const envoyer = (res, statut, html) => res
-  .status(statut)
-  .set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
-  .type('html')
-  .send(html);
 
 const showStickerShareLanding = async (req, res) => {
   try {
@@ -79,20 +63,20 @@ const showStickerShareLanding = async (req, res) => {
     } catch (e) {
       console.warn('[stickerLanding] réglages illisibles, fermé :', e.code || e.message);
     }
-    if (!ouvert) return envoyer(res, 404, pageIntrouvable());
+    if (!ouvert) return envoyerPage(res, 404, pageIntrouvable());
 
     const token = String(req.params.token || '');
     const apercu = await apercuPartagePublic(token);
-    if (!apercu) return envoyer(res, 404, pageIntrouvable());
+    if (!apercu) return envoyerPage(res, 404, pageIntrouvable());
 
     // Nom résolu en français, repli de contrat ; nom vide = lien neutre.
     const nom = resoudre(apercu.nameI18n, LANGUE_PAGE).trim();
-    if (!nom) return envoyer(res, 404, pageIntrouvable());
+    if (!nom) return envoyerPage(res, 404, pageIntrouvable());
 
-    return envoyer(res, 200, pagePack({ nom, count: apercu.count, token }));
+    return envoyerPage(res, 200, pagePack({ nom, count: apercu.count, token }));
   } catch (error) {
     console.error('[stickerLanding] ERROR:', error);
-    return envoyer(res, 500, pageIntrouvable());
+    return envoyerPage(res, 500, pageIntrouvable());
   }
 };
 

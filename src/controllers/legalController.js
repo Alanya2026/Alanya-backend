@@ -17,6 +17,9 @@ const { lienAndroid } = require('../utils/androidApk');
 const PLAY_URL = process.env.QR_PLAY_STORE_URL || '';
 const APPSTORE_URL = process.env.QR_APP_STORE_URL || '';
 
+// Adresse de support PAR DÉFAUT : la valeur du réglage support_email du site
+// (services/site/reglages.js) tant qu'il n'est pas posé dans le back-office.
+// Les pages ne la lisent jamais directement : adresseSupport() lit le réglage.
 const SUPPORT = 'alanyapro64@gmail.com';
 const HOST = 'https://www.alanya237.com';
 const MAJ = '31 décembre 2026';
@@ -50,7 +53,7 @@ const langueDe = (req) => {
 const _lienLangue = (chemin, langue) =>
   `${chemin}?lang=${langue === 'fr' ? 'en' : 'fr'}`;
 
-const _page = ({ titre, description, chemin, langue, corps }) => {
+const _page = ({ titre, description, chemin, langue, corps, support }) => {
   const autre = langue === 'fr' ? 'en' : 'fr';
   const bascule = langue === 'fr' ? 'English' : 'Français';
   return `<!doctype html>
@@ -100,7 +103,7 @@ const _page = ({ titre, description, chemin, langue, corps }) => {
   </nav>
 </header>
 <main>${corps}</main>
-<footer>© ${new Date().getUTCFullYear()} AlanyaBox · ${_esc(langue === 'fr' ? 'Fait avec soin à Yaoundé' : 'Made with care in Yaoundé')} · <a href="mailto:${SUPPORT}">${SUPPORT}</a></footer>
+<footer>© ${new Date().getUTCFullYear()} AlanyaBox · <a href="mailto:${support}">${support}</a></footer>
 <link rel="alternate" hreflang="${autre}" href="${HOST}${chemin}?lang=${autre}">
 `;
 };
@@ -122,27 +125,27 @@ const HOME = {
     titre: 'AlanyaBox — messagerie, appels et trajets de confiance',
     description:
       'AlanyaBox est une application de messagerie mobile : messages, appels, trajets de confiance et sauvegardes chiffrées, y compris sur Google Drive.',
-    corps: () => `
+    corps: (support) => `
 <h1>AlanyaBox</h1>
 <p class="maj">Messagerie mobile, conçue à Yaoundé.</p>
 <p>AlanyaBox permet d'échanger des messages, d'appeler, de partager sa position pendant un trajet de confiance, et de sauvegarder son historique — sur le téléphone ou dans Google Drive.</p>
 <p>Les sauvegardes Drive n'utilisent que les fichiers créés par AlanyaBox. L'application ne voit pas le reste de votre Drive.</p>
 ${_boutonsMagasins('fr')}
 <p style="margin-top:28px">Avant d'utiliser AlanyaBox, lisez la <a href="/legal/privacy?lang=fr">politique de confidentialité</a> et les <a href="/legal/terms?lang=fr">conditions d'utilisation</a>.</p>
-<p>Questions : <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>`,
+<p>Questions : <a href="mailto:${support}">${support}</a>.</p>`,
   },
   en: {
     titre: 'AlanyaBox — messaging, calls and trusted trips',
     description:
       'AlanyaBox is a mobile messaging app: messages, calls, trusted trips and encrypted backups, including on Google Drive.',
-    corps: () => `
+    corps: (support) => `
 <h1>AlanyaBox</h1>
 <p class="maj">A mobile messenger, designed in Yaoundé.</p>
 <p>AlanyaBox lets you send messages, make calls, share your location during a trusted trip, and back up your history — on the phone or to Google Drive.</p>
 <p>Drive backups only use files AlanyaBox created. The app cannot see the rest of your Drive.</p>
 ${_boutonsMagasins('en')}
 <p style="margin-top:28px">Before using AlanyaBox, please read the <a href="/legal/privacy?lang=en">privacy policy</a> and the <a href="/legal/terms?lang=en">terms of use</a>.</p>
-<p>Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>`,
+<p>Questions: <a href="mailto:${support}">${support}</a>.</p>`,
   },
 };
 
@@ -151,10 +154,10 @@ const PRIVACY = {
     titre: 'Politique de confidentialité — AlanyaBox',
     description:
       'Comment AlanyaBox collecte, utilise, conserve et partage vos données, y compris les fichiers Google Drive créés par l\'application.',
-    corps: () => `
+    corps: (support) => `
 <h1>Politique de confidentialité</h1>
 <p class="maj">Dernière mise à jour : ${MAJ}</p>
-<p>AlanyaBox est une messagerie mobile éditée depuis Yaoundé (Cameroun). Cette politique décrit les données que nous traitons, y compris lorsque vous connectez Google Drive pour une sauvegarde. Contact : <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>AlanyaBox est une messagerie mobile éditée depuis Yaoundé (Cameroun). Cette politique décrit les données que nous traitons, y compris lorsque vous connectez Google Drive pour une sauvegarde. Contact : <a href="mailto:${support}">${support}</a>.</p>
 
 <h2>1. Données de compte</h2>
 <p>Pour créer un compte : numéro AlanyaBox, mot de passe, et éventuellement nom, pseudo, photo, e-mail, pays. Nous conservons aussi les appareils enrôlés, les réglages (confidentialité, notifications, apparence) et les traces techniques nécessaires au service (jetons de session, journaux de connexion).</p>
@@ -197,7 +200,7 @@ const PRIVACY = {
 </ul>
 
 <h2>7. Vos droits</h2>
-<p>Depuis l'application : export de vos données (RGPD), suppression du compte, réglages de visibilité (dernière connexion, photo, accusés de lecture). Pour le reste, écrivez à <a href="mailto:${SUPPORT}">${SUPPORT}</a>. Si vous êtes dans l'Union européenne, vous pouvez aussi saisir une autorité de contrôle.</p>
+<p>Depuis l'application : export de vos données (RGPD), suppression du compte, réglages de visibilité (dernière connexion, photo, accusés de lecture). Pour le reste, écrivez à <a href="mailto:${support}">${support}</a>. Si vous êtes dans l'Union européenne, vous pouvez aussi saisir une autorité de contrôle.</p>
 
 <h2>8. Mineurs</h2>
 <p>AlanyaBox n'est pas destinée aux enfants de moins de 13 ans. Nous ne collectons pas sciemment leurs données.</p>
@@ -209,10 +212,10 @@ const PRIVACY = {
     titre: 'Privacy policy — AlanyaBox',
     description:
       'How AlanyaBox collects, uses, stores and shares your data, including Google Drive files created by the app.',
-    corps: () => `
+    corps: (support) => `
 <h1>Privacy policy</h1>
 <p class="maj">Last updated: ${MAJ_EN}</p>
-<p>AlanyaBox is a mobile messenger based in Yaoundé, Cameroon. This policy explains what we process, including when you connect Google Drive for backup. Contact: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>AlanyaBox is a mobile messenger based in Yaoundé, Cameroon. This policy explains what we process, including when you connect Google Drive for backup. Contact: <a href="mailto:${support}">${support}</a>.</p>
 
 <h2>1. Account data</h2>
 <p>To create an account: an AlanyaBox number, a password, and optionally a name, handle, photo, email and country. We also keep enrolled devices, your settings (privacy, notifications, appearance) and technical traces needed to run the service (session tokens, login logs).</p>
@@ -255,7 +258,7 @@ const PRIVACY = {
 </ul>
 
 <h2>7. Your rights</h2>
-<p>In the app: data export (GDPR), account deletion, visibility settings (last seen, photo, read receipts). For anything else, write to <a href="mailto:${SUPPORT}">${SUPPORT}</a>. If you are in the European Union you may also contact a supervisory authority.</p>
+<p>In the app: data export (GDPR), account deletion, visibility settings (last seen, photo, read receipts). For anything else, write to <a href="mailto:${support}">${support}</a>. If you are in the European Union you may also contact a supervisory authority.</p>
 
 <h2>8. Children</h2>
 <p>AlanyaBox is not intended for children under 13. We do not knowingly collect their data.</p>
@@ -269,10 +272,10 @@ const TERMS = {
   fr: {
     titre: 'Conditions d\'utilisation — AlanyaBox',
     description: 'Conditions d\'utilisation du service de messagerie AlanyaBox.',
-    corps: () => `
+    corps: (support) => `
 <h1>Conditions d'utilisation</h1>
 <p class="maj">Dernière mise à jour : ${MAJ}</p>
-<p>En créant un compte AlanyaBox, vous acceptez ces conditions. Contact : <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>En créant un compte AlanyaBox, vous acceptez ces conditions. Contact : <a href="mailto:${support}">${support}</a>.</p>
 <h2>1. Le service</h2>
 <p>AlanyaBox est une messagerie : messages, appels, trajets de confiance, sauvegarde facultative. Certaines fonctions (sauvegarde, traduction, trajets, sonneries par liste) peuvent faire partie d'un abonnement AlanyaBox, payant et annuel.</p>
 <h2>2. Votre compte</h2>
@@ -289,10 +292,10 @@ const TERMS = {
   en: {
     titre: 'Terms of use — AlanyaBox',
     description: 'Terms of use for the AlanyaBox messaging service.',
-    corps: () => `
+    corps: (support) => `
 <h1>Terms of use</h1>
 <p class="maj">Last updated: ${MAJ_EN}</p>
-<p>By creating an AlanyaBox account you accept these terms. Contact: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>By creating an AlanyaBox account you accept these terms. Contact: <a href="mailto:${support}">${support}</a>.</p>
 <h2>1. The service</h2>
 <p>AlanyaBox is a messenger: messages, calls, trusted trips, optional backup. Some features (backup, translation, trips, list ringtones) may be part of a paid yearly AlanyaBox subscription.</p>
 <h2>2. Your account</h2>
@@ -312,7 +315,7 @@ const LICENSES = {
   fr: {
     titre: 'Licences open source — AlanyaBox',
     description: 'Logiciels libres utilisés par AlanyaBox.',
-    corps: () => `
+    corps: (support) => `
 <h1>Licences open source</h1>
 <p class="maj">Dernière mise à jour : ${MAJ}</p>
 <p>AlanyaBox s'appuie sur des bibliothèques libres (Flutter, Google Sign-In, API Google Drive, et d'autres). La liste complète et le texte de chaque licence sont affichés dans l'application, à <strong>Paramètres → À propos → Licences open source</strong>.</p>
@@ -321,7 +324,7 @@ const LICENSES = {
   en: {
     titre: 'Open-source licenses — AlanyaBox',
     description: 'Open-source software used by AlanyaBox.',
-    corps: () => `
+    corps: (support) => `
 <h1>Open-source licenses</h1>
 <p class="maj">Last updated: ${MAJ_EN}</p>
 <p>AlanyaBox uses open-source libraries (Flutter, Google Sign-In, the Google Drive API, and others). The full list and each licence text are shown in the app under <strong>Settings → About → Open-source licenses</strong>.</p>
@@ -336,17 +339,52 @@ const PAGES = {
   '/legal/licenses': LICENSES,
 };
 
-const montrer = (chemin) => (req, res) => {
-  const langue = langueDe(req);
-  const page = PAGES[chemin][langue];
-  res.set('Cache-Control', 'public, max-age=3600');
-  res.type('html').send(_page({
-    titre: page.titre,
-    description: page.description,
-    chemin,
-    langue,
-    corps: page.corps(),
-  }));
+// Adresse de support des pages, lue dans les réglages du site (back-office),
+// gardée une minute. Réglages illisibles (base en panne) : la valeur par
+// défaut du réglage, pour que ces pages — contrat avec Google — ne tombent
+// jamais à cause de la base.
+const DUREE_SUPPORT_MS = 60 * 1000;
+let _support = { valeur: null, jusqua: 0 };
+
+async function adresseSupport({ maintenant = Date.now() } = {}) {
+  if (_support.valeur && maintenant < _support.jusqua) return _support.valeur;
+  // Chargé ici et non en tête : reglages.js lit SUPPORT dans ce fichier.
+  const { lireReglages, REGLAGES } = require('../services/site/reglages');
+  try {
+    const { support_email: valeur } = await lireReglages();
+    _support = { valeur, jusqua: maintenant + DUREE_SUPPORT_MS };
+  } catch (e) {
+    console.warn('[legal] réglages du site illisibles, adresse de support précédente ou par défaut :', e.code || e.message);
+    // La dernière adresse lue, sinon le défaut, gardée elle aussi une minute :
+    // une base en panne ne fait pas attendre chaque page.
+    _support = {
+      valeur: _support.valeur || REGLAGES.support_email.defaut(),
+      jusqua: maintenant + DUREE_SUPPORT_MS,
+    };
+  }
+  return _support.valeur;
+}
+
+/** Pour les tests : oublie l'adresse gardée. */
+const oublierSupport = () => { _support = { valeur: null, jusqua: 0 }; };
+
+const montrer = (chemin) => async (req, res, next) => {
+  try {
+    const langue = langueDe(req);
+    const page = PAGES[chemin][langue];
+    const support = _esc(await adresseSupport());
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.type('html').send(_page({
+      titre: page.titre,
+      description: page.description,
+      chemin,
+      langue,
+      corps: page.corps(support),
+      support,
+    }));
+  } catch (error) {
+    next(error);
+  }
 };
 
 module.exports = {
@@ -358,9 +396,12 @@ module.exports = {
   // contrat avec Google, une régression silencieuse y serait grave.
   langueDe,
   PAGES,
-  // Le gabarit commun, pour les autres pages publiques (/coffre).
+  // Le gabarit commun, pour les autres pages publiques (/coffre, /android) :
+  // `support` (échappée) vient d'adresseSupport().
   renderPage: _page,
   escapeHtml: _esc,
-  // Adresse de support par défaut du site (réglage support_email absent).
+  adresseSupport,
+  oublierSupport,
+  // Valeur par défaut du réglage support_email (services/site/reglages.js).
   SUPPORT,
 };
