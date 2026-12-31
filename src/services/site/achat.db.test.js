@@ -23,6 +23,7 @@
  *     l'appel de statut ; la page de retour le demande (une fois par 15 s).
  *  7. Production : ni simulateur ni bac à sable pour un compte ordinaire.
  *  8. Plafonds par visiteur ; retour du fournisseur en GET et en POST.
+ *  9. Adresse du reçu effacée 12 mois après l'achat, pas avant.
  */
 
 const hote = process.env.DB_HOST || '';
@@ -60,6 +61,7 @@ const {
 const simulated = require('../payments/providers/simulated');
 const cinetpay = require('../payments/providers/cinetpay');
 const { contenuPublic, invaliderContenu } = require('./contenuSite');
+const { effacerAdressesRecus, GARDE_ADRESSE_MOIS } = require('./recuAchat');
 const { PAYMENT_STATUS: P, PERIOD_SOURCE } = require('../../constants/billing');
 
 const comptes = [];
@@ -560,6 +562,21 @@ const notifier = (corps, entetes = {}) => appel('POST', '/api/payments/webhook/c
     assert.strictEqual((await appel('GET', '/api/site/achats/x%27%20OR%201')).json.code, 'ACHAT_INTROUVABLE');
     // La fausse page ne sert que les achats du simulateur.
     assert.strictEqual((await appel('GET', `/api/site/simulateur/${achatCp.ref}`)).status, 404);
+  });
+
+  await etape('9. adresse du reçu : effacée 12 mois après l\'achat, pas avant', async () => {
+    const vieillir = (sql) => pool.execute(`UPDATE site_purchase SET created_at = ${sql} WHERE public_ref = ?`, [achat1.ref]);
+    assert.strictEqual((await paiementDe(achat1.ref)).receipt_email, 'ami@exemple.cm');
+    await vieillir(`NOW() - INTERVAL ${GARDE_ADRESSE_MOIS} MONTH + INTERVAL 1 HOUR`);
+    await effacerAdressesRecus();
+    assert.strictEqual((await paiementDe(achat1.ref)).receipt_email, 'ami@exemple.cm', 'gardée jusqu\'au bout des 12 mois');
+    await vieillir(`NOW() - INTERVAL ${GARDE_ADRESSE_MOIS} MONTH - INTERVAL 1 HOUR`);
+    assert.ok(await effacerAdressesRecus() >= 1);
+    const p = await paiementDe(achat1.ref);
+    assert.strictEqual(p.receipt_email, null, 'effacée passé 12 mois');
+    assert.strictEqual(Number(p.status), P.SUCCEEDED, 'le reste de l\'achat demeure');
+    assert.ok(p.receipt_sent_at);
+    assert.strictEqual(await effacerAdressesRecus(), 0, 'rien à refaire au passage suivant');
   });
 
   /* ── Ménage ─────────────────────────────────────────────────────────── */

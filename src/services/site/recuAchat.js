@@ -83,4 +83,26 @@ async function envoyerRecu(paymentId) {
   return true;
 }
 
-module.exports = { envoyerRecu, composerRecu };
+/** L'adresse du reçu se garde 12 mois après l'achat (politique de confidentialité, § 11). */
+const GARDE_ADRESSE_MOIS = 12;
+
+/**
+ * Efface l'adresse du reçu des achats de plus de 12 mois, payés ou non ; le
+ * reste de l'achat demeure. Appelé chaque heure par le balayage de
+ * l'abonnement, par lots : le passage suivant reprend la suite.
+ *
+ * @returns {Promise<number>} le nombre d'adresses effacées
+ */
+async function effacerAdressesRecus() {
+  const [r] = await pool.execute(
+    `UPDATE site_purchase SET receipt_email = NULL
+      WHERE receipt_email IS NOT NULL AND created_at < NOW() - INTERVAL ${GARDE_ADRESSE_MOIS} MONTH
+      LIMIT 500`,
+  );
+  if (r.affectedRows) {
+    console.log(`[achat] ${r.affectedRows} adresse(s) de reçu effacée(s), achats de plus de ${GARDE_ADRESSE_MOIS} mois`);
+  }
+  return r.affectedRows;
+}
+
+module.exports = { envoyerRecu, composerRecu, effacerAdressesRecus, GARDE_ADRESSE_MOIS };
