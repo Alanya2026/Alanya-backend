@@ -16,7 +16,10 @@ const REGLAGES = Object.freeze({
   support_email: {
     type: 'email',
     libelle: 'Adresse de support',
-    aide: 'Affichée sur toutes les pages, dans les documents ({support}) et les liens « Nous écrire ».',
+    aide: 'Affichée sur toutes les pages, dans les documents ({support}) et les liens « Nous écrire » ; '
+      + 'aussi sur les pages légales et de téléchargement du serveur, et dans l\'application.',
+    // Les pages du serveur la lisent ici (legalController.adresseSupport) ;
+    // l'application, dans GET /api/site/contenu (reglages.supportEmail).
     defaut: () => SUPPORT,
   },
   achat_ouvert: {

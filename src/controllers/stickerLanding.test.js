@@ -91,7 +91,7 @@ app.use('/', router);
     assert.strictEqual(r.headers.get('cache-control'), 'no-store');
     assert.strictEqual(r.headers.get('referrer-policy'), 'no-referrer');
     assert.match(r.texte, /<h1>Chats<\/h1>/);
-    assert.match(r.texte, /3 stickers/);
+    assert.match(r.texte, /3\u00a0stickers/);
     assert.ok(r.texte.includes(`href="alanya://sticker/${JETON}"`), 'bouton au schéma applicatif');
     assert.match(r.texte, />Ouvrir dans AlanyaBox</);
     assert.ok(r.texte.includes('href="https://play.example/store?id=a&amp;b=2"'), 'repli Android, échappé');
@@ -106,8 +106,8 @@ app.use('/', router);
     // Un seul sticker : singulier
     reinit({ pack: { name_i18n: { fr: 'Solo' }, count: 1 } });
     r = await get(`/s/${JETON}`);
-    assert.match(r.texte, /1 sticker</);
-    assert.ok(!/1 stickers/.test(r.texte));
+    assert.match(r.texte, /1\u00a0sticker</);
+    assert.ok(!/1\u00a0stickers/.test(r.texte));
 
     // ── Langue : fr par défaut, repli de contrat ───────────────────────────
     reinit({ pack: { name_i18n: { en: 'Cats', zh: '猫' }, count: 2 } });
@@ -123,7 +123,11 @@ app.use('/', router);
     reinit({ pack: { name_i18n: { fr: hostile }, count: 2 } });
     r = await get(`/s/${JETON}`);
     assert.strictEqual(r.status, 200);
-    assert.ok(!/<script|<img|<\/title><|onerror=1>/.test(r.texte.replace(/<style>[\s\S]*<\/style>/, '')), 'aucune balise injectée');
+    // Seuls le script de tête et le script du site, seules les deux images du
+    // logo : le nom n'a rien injecté.
+    assert.strictEqual((r.texte.match(/<script/g) || []).length, 2, 'aucun script injecté');
+    assert.strictEqual((r.texte.match(/<img/g) || []).length, 2, 'aucune image injectée');
+    assert.ok(!/<\/title><|onerror=1>/.test(r.texte), 'aucune balise injectée');
     assert.ok(r.texte.includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;'));
 
     // ── Échecs : une seule page neutre ─────────────────────────────────────
@@ -131,7 +135,7 @@ app.use('/', router);
     const enregistre = (nom, rep, statut = 404) => {
       assert.strictEqual(rep.status, statut, `${nom} : statut`);
       assert.strictEqual(rep.headers.get('cache-control'), 'no-store', `${nom} : no-store`);
-      assert.match(rep.texte, /Ce lien n'est plus valide/, `${nom} : page neutre`);
+      assert.match(rep.texte, /Ce lien n&#39;est plus valide/, `${nom} : page neutre`);
       assert.ok(!/Chats|stickers|alanya:\/\/|u_9_ab/.test(rep.texte), `${nom} : rien du pack`);
       neutre.push(rep.texte);
     };

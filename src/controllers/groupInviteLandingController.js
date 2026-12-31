@@ -14,56 +14,40 @@
 
 const { groupeParJeton } = require('../services/groupInviteService');
 const {
-  APP_SCHEME, esc, page, boutonsStore,
+  APP_SCHEME, INSEC, pageLien, pageExpiree, envoyerPage,
 } = require('../utils/landingPage');
 
-const pageIntrouvable = () => page({
+const pageIntrouvable = () => pageExpiree({
   titre: 'Lien AlanyaBox indisponible',
-  corps: `
-    <div class="initiale">?</div>
-    <h1>Ce lien ne fonctionne plus</h1>
-    <p class="note">
-      Il a peut-être été réinitialisé par un administrateur du groupe.
-      Demandez un nouveau lien à un membre.
-    </p>`,
+  h1: 'Ce lien ne fonctionne plus',
+  note: 'Il a peut-être été réinitialisé par un administrateur du groupe. '
+    + 'Demandez un nouveau lien à un membre.',
 });
 
-const libelleMembres = (n) => `${n} membre${n > 1 ? 's' : ''}`;
+const libelleMembres = (n) => `${n}${INSEC}membre${n > 1 ? 's' : ''}`;
 
 function pageGroupe({ nom, memberCount, token }) {
-  const lienApp = `${APP_SCHEME}://group/${encodeURIComponent(token)}`;
-  const initiale = Array.from(nom)[0] || '?';
-  return page({
-    titre: `${nom} — groupe AlanyaBox`,
-    corps: `
-    <div class="initiale">${esc(initiale.toUpperCase())}</div>
-    <p class="pseudo">Vous êtes invité à rejoindre</p>
-    <h1>${esc(nom)}</h1>
-    <p class="ident">Groupe · ${esc(libelleMembres(memberCount))}</p>
-    <a class="bouton" href="${esc(lienApp)}">Ouvrir dans AlanyaBox</a>
-    ${boutonsStore()}
-    <p class="note">
-      Après l'installation, rouvrez ce lien : AlanyaBox vous proposera de rejoindre
-      le groupe. Cette page ne vous inscrit à rien.
-    </p>`,
+  return pageLien({
+    titre: `${nom} · groupe AlanyaBox`,
+    classe: 'groupe',
+    avant: 'Vous êtes invité à rejoindre',
+    nom,
+    details: `\n    <p class="ident">Groupe · ${libelleMembres(Number(memberCount) || 0)}</p>`,
+    lienApp: `${APP_SCHEME}://group/${encodeURIComponent(token)}`,
+    note: `Après l'installation, rouvrez ce lien${INSEC}: AlanyaBox vous proposera de rejoindre `
+      + 'le groupe. Cette page ne vous inscrit à rien.',
   });
 }
-
-const envoyer = (res, statut, html) => res
-  .status(statut)
-  .set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
-  .type('html')
-  .send(html);
 
 const showGroupInviteLanding = async (req, res) => {
   try {
     const token = String(req.params.token || '');
     const groupe = await groupeParJeton(token);
-    if (!groupe || !groupe.name) return envoyer(res, 404, pageIntrouvable());
-    return envoyer(res, 200, pageGroupe({ nom: groupe.name, memberCount: groupe.memberCount, token }));
+    if (!groupe || !groupe.name) return envoyerPage(res, 404, pageIntrouvable());
+    return envoyerPage(res, 200, pageGroupe({ nom: groupe.name, memberCount: groupe.memberCount, token }));
   } catch (error) {
     console.error('[groupInviteLanding] ERROR:', error.code || error.message);
-    return envoyer(res, 500, pageIntrouvable());
+    return envoyerPage(res, 500, pageIntrouvable());
   }
 };
 

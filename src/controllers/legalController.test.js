@@ -7,6 +7,13 @@
  */
 
 const assert = require('assert');
+const path = require('path');
+
+// Base doublée : l'adresse de support vient du réglage du site (table vide =
+// valeur par défaut). Aucune connexion, même lancé depuis un dossier avec .env.
+const db = require.resolve(path.join(__dirname, '../config/db'));
+require.cache[db] = { id: db, filename: db, loaded: true, exports: { execute: async () => [[]] } };
+
 const {
   showHome,
   showPrivacy,
@@ -16,15 +23,8 @@ const {
 } = require('./legalController');
 
 let ok = 0;
-const test = (nom, fn) => {
-  try {
-    fn();
-    ok += 1;
-  } catch (e) {
-    console.error(`✗ ${nom}\n  ${e.message}`);
-    process.exitCode = 1;
-  }
-};
+const tests = [];
+const test = (nom, fn) => tests.push([nom, fn]);
 
 function fauxReq({ query = {}, headers = {} } = {}) {
   return { query, headers };
@@ -50,9 +50,9 @@ function fauxRes() {
   };
 }
 
-const rendre = (handler, req) => {
+const rendre = async (handler, req) => {
   const res = fauxRes();
-  handler(req, res);
+  await handler(req, res, (e) => { throw e; });
   return res;
 };
 
@@ -67,8 +67,8 @@ test('langueDe : valeur inconnue retombe sur fr', () => {
   assert.strictEqual(langueDe(fauxReq({ query: { lang: 'zh' } })), 'fr');
 });
 
-test('accueil FR décrit Alanya et pointe vers confidentialité et conditions', () => {
-  const res = rendre(showHome, fauxReq());
+test('accueil FR décrit Alanya et pointe vers confidentialité et conditions', async () => {
+  const res = await rendre(showHome, fauxReq());
   assert.strictEqual(res.typeVal, 'html');
   assert.match(res.corps, /Alanya/);
   assert.match(res.corps, /\/legal\/privacy/);
@@ -77,14 +77,14 @@ test('accueil FR décrit Alanya et pointe vers confidentialité et conditions', 
   assert.doesNotMatch(res.corps, /noindex/);
 });
 
-test('accueil EN est servi pour lang=en', () => {
-  const res = rendre(showHome, fauxReq({ query: { lang: 'en' } }));
+test('accueil EN est servi pour lang=en', async () => {
+  const res = await rendre(showHome, fauxReq({ query: { lang: 'en' } }));
   assert.match(res.corps, /privacy policy/);
   assert.match(res.corps, /lang="en"/);
 });
 
-test('politique : scope drive.file, dossier Alanya, pas de bout en bout', () => {
-  const res = rendre(showPrivacy, fauxReq());
+test('politique : scope drive.file, dossier Alanya, pas de bout en bout', async () => {
+  const res = await rendre(showPrivacy, fauxReq());
   assert.match(res.corps, /googleapis\.com\/auth\/drive\.file/);
   assert.match(res.corps, /drive\.file/);
   assert.match(res.corps, />Alanya</);
@@ -94,22 +94,33 @@ test('politique : scope drive.file, dossier Alanya, pas de bout en bout', () => 
   assert.match(res.corps, /AES-256-GCM/);
 });
 
-test('politique EN reprend le même contrat Drive', () => {
-  const res = rendre(showPrivacy, fauxReq({ query: { lang: 'en' } }));
+test('politique EN reprend le même contrat Drive', async () => {
+  const res = await rendre(showPrivacy, fauxReq({ query: { lang: 'en' } }));
   assert.match(res.corps, /googleapis\.com\/auth\/drive\.file/);
   assert.match(res.corps, /end-to-end/);
   assert.match(res.corps, /Limited Use/);
 });
 
-test('conditions et licences répondent en HTML public', () => {
+test('conditions et licences répondent en HTML public', async () => {
   for (const h of [showTerms, showLicenses]) {
-    const res = rendre(h, fauxReq());
+    const res = await rendre(h, fauxReq());
     assert.strictEqual(res.typeVal, 'html');
     assert.strictEqual(res.headers['Cache-Control'], 'public, max-age=3600');
     assert.match(res.corps, /Alanya/);
   }
 });
 
-if (!process.exitCode) {
-  console.log(`legalController.test.js ${ok} ok`);
-}
+(async () => {
+  for (const [nom, fn] of tests) {
+    try {
+      await fn();
+      ok += 1;
+    } catch (e) {
+      console.error(`✗ ${nom}\n  ${e.message}`);
+      process.exitCode = 1;
+    }
+  }
+  if (!process.exitCode) {
+    console.log(`legalController.test.js ${ok} ok`);
+  }
+})();

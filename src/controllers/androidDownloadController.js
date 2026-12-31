@@ -12,7 +12,9 @@
  */
 
 const path = require('path');
-const { renderPage, escapeHtml: esc, langueDe } = require('./legalController');
+const {
+  renderPage, escapeHtml: esc, langueDe, adresseSupport,
+} = require('./legalController');
 const { lireApk, fichiersApk, dossierApk } = require('../utils/androidApk');
 const { taille } = require('./desktopDownloadController');
 
@@ -138,18 +140,24 @@ ${fichiers.length ? `<p class="apk-empreintes">${esc(t.empreintes)}<br>${fichier
 }
 
 /** GET /android : la page, jamais un téléchargement direct. */
-function showAndroidPage(req, res) {
-  const langue = langueDe(req);
-  const t = TEXTES[langue];
-  // Courte : une nouvelle version doit vite y apparaître.
-  res.set('Cache-Control', 'public, max-age=60');
-  res.type('html').send(renderPage({
-    titre: t.titre,
-    description: t.description,
-    chemin: '/android',
-    langue,
-    corps: corps(langue, lireApk()),
-  }));
+async function showAndroidPage(req, res, next) {
+  try {
+    const langue = langueDe(req);
+    const t = TEXTES[langue];
+    const support = esc(await adresseSupport());
+    // Courte : une nouvelle version doit vite y apparaître.
+    res.set('Cache-Control', 'public, max-age=60');
+    res.type('html').send(renderPage({
+      titre: t.titre,
+      description: t.description,
+      chemin: '/android',
+      langue,
+      corps: corps(langue, lireApk()),
+      support,
+    }));
+  } catch (error) {
+    next(error);
+  }
 }
 
 /** GET /android/fichiers/:nom : seulement un APK annoncé par android.json. */

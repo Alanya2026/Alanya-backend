@@ -19,7 +19,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { renderPage, escapeHtml: esc, langueDe } = require('./legalController');
+const {
+  renderPage, escapeHtml: esc, langueDe, adresseSupport,
+} = require('./legalController');
 const { lireApk, LIEN_ANDROID } = require('../utils/androidApk');
 
 const dossier = () =>
@@ -189,17 +191,23 @@ ${fiches.some((f) => f.sha256) ? `<h2>${esc(t.empreintes)}</h2><p style="font-si
 }
 
 /** GET /coffre */
-function showDesktopPage(req, res) {
-  const langue = langueDe(req);
-  const t = TEXTES[langue];
-  res.set('Cache-Control', 'public, max-age=300');
-  res.type('html').send(renderPage({
-    titre: t.titre,
-    description: t.description,
-    chemin: '/coffre',
-    langue,
-    corps: corps(langue, lireVersion(), lireApk()),
-  }));
+async function showDesktopPage(req, res, next) {
+  try {
+    const langue = langueDe(req);
+    const t = TEXTES[langue];
+    const support = esc(await adresseSupport());
+    res.set('Cache-Control', 'public, max-age=300');
+    res.type('html').send(renderPage({
+      titre: t.titre,
+      description: t.description,
+      chemin: '/coffre',
+      langue,
+      corps: corps(langue, lireVersion(), lireApk()),
+      support,
+    }));
+  } catch (error) {
+    next(error);
+  }
 }
 
 /** GET /coffre/version.json : 404 tant qu'aucune version n'est publiée. */

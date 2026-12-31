@@ -15,62 +15,47 @@ const qrContactTokens = require('../socket/state/qrContactTokens');
 const { qrPermanentAutorise } = require('./qrController');
 
 const {
-  APP_SCHEME, esc: _esc, page: _page, boutonsStore: _boutonsStore,
+  APP_SCHEME, INSEC, esc, pageLien, pageExpiree, envoyerPage,
 } = require('../utils/landingPage');
-
-const _INVALID_URL_VALUES = ['NON DEFINI', 'INDEFINI', 'undefined', 'null', ''];
-const _sanitizeUrl = (url) => {
-  if (!url) return null;
-  const trimmed = String(url).trim();
-  if (_INVALID_URL_VALUES.includes(trimmed)) return null;
-  return trimmed.startsWith('http') ? trimmed : null;
-};
 
 /** Groupe l'Alanya ID par deux chiffres, comme l'app le fait à l'affichage. */
 const _formatPhone = (phone) =>
   String(phone ?? '').replace(/\D/g, '').replace(/(\d{2})(?=\d)/g, '$1 ').trim();
 
 const _pageIntrouvable = () =>
-  _page({
+  pageExpiree({
     titre: 'Code AlanyaBox expiré',
-    corps: `
-    <div class="initiale">?</div>
-    <h1>Ce code n'est plus valide</h1>
-    <p class="note">
-      Il a peut-être été régénéré par son propriétaire. Demandez-lui de vous
-      partager son code AlanyaBox à nouveau.
-    </p>`,
+    h1: "Ce code n'est plus valide",
+    note: 'Il a peut-être été régénéré par son propriétaire. Demandez-lui de vous '
+      + 'partager son code AlanyaBox à nouveau.',
   });
 
 /**
  * Page d'identité commune aux deux familles de codes contact. `lienApp` est un
- * schéma applicatif et non un lien https : les liens universels vérifiés
- * exigent l'empreinte de signature Android et le Team ID Apple ; le schéma
- * fonctionne sans aucun de ces prérequis, et l'intent-filter https prendra le
- * relais sans toucher cette page le jour où ils existent.
+ * schéma applicatif et non un lien https : il ouvre l'app sans aucune
+ * vérification de domaine. Quand l'app a vérifié l'association (App Links),
+ * le lien https l'ouvre directement et cette page n'est même pas affichée.
+ *
+ * Pas de photo : comme le gabarit du site, l'initiale seulement. La photo
+ * circulerait hors de l'app, chez qui tient le lien.
  */
 const _pageIdentite = (res, u, { lienApp, noteValidite = '' }) => {
   const nom = (u.nom || '').trim() || (u.pseudo || '').trim() || 'Utilisateur AlanyaBox';
-  const avatar = _sanitizeUrl(u.avatar_url);
   const phone = _formatPhone(u.alanyaPhone);
 
-  const boutonsStore = _boutonsStore();
+  const details = [
+    u.pseudo ? `\n    <p class="pseudo">@${esc(u.pseudo)}</p>` : '',
+    phone ? `\n    <p class="ident">ID AlanyaBox ${esc(phone)}</p>` : '',
+  ].join('');
 
-  const corps = `
-    ${avatar
-      ? `<img class="avatar" src="${_esc(avatar)}" alt="">`
-      : `<div class="initiale">${_esc(nom.charAt(0).toUpperCase())}</div>`}
-    <h1>${_esc(nom)}</h1>
-    ${u.pseudo ? `<p class="pseudo">@${_esc(u.pseudo)}</p>` : ''}
-    ${phone ? `<p class="ident">ID AlanyaBox ${_esc(phone)}</p>` : ''}
-    <a class="bouton" href="${_esc(lienApp)}">Ouvrir dans AlanyaBox</a>
-    ${boutonsStore}
-    <p class="note">
-      Ouvrez ce lien depuis votre téléphone : AlanyaBox vous proposera d'ajouter
-      ${_esc(nom)} à vos contacts préférés.${noteValidite}
-    </p>`;
-
-  res.type('html').send(_page({ titre: `${nom} sur AlanyaBox`, corps }));
+  envoyerPage(res, 200, pageLien({
+    titre: `${nom} sur AlanyaBox`,
+    nom,
+    details,
+    lienApp,
+    note: `Ouvrez ce lien depuis votre téléphone${INSEC}: AlanyaBox vous proposera d'ajouter `
+      + `${esc(nom)} à vos contacts préférés.${noteValidite}`,
+  }));
 };
 
 // Code PERMANENT (/q/u/) — réservé aux futurs comptes business : tant que le
@@ -80,17 +65,17 @@ const showIdentityLanding = async (req, res) => {
   try {
     const token = String(req.params.token || '').trim();
     if (!token || !qrPermanentAutorise(null)) {
-      return res.status(404).type('html').send(_pageIntrouvable());
+      return envoyerPage(res, 404, _pageIntrouvable());
     }
 
     const [rows] = await pool.execute(
-      `SELECT nom, pseudo, alanyaPhone, avatar_url
+      `SELECT nom, pseudo, alanyaPhone
        FROM users
        WHERE qr_public_id = ? AND exclus = 0`,
       [token],
     );
     if (rows.length === 0) {
-      return res.status(404).type('html').send(_pageIntrouvable());
+      return envoyerPage(res, 404, _pageIntrouvable());
     }
 
     _pageIdentite(res, rows[0], {
@@ -98,7 +83,7 @@ const showIdentityLanding = async (req, res) => {
     });
   } catch (error) {
     console.error('[qrLanding] ERROR:', error);
-    res.status(500).type('html').send(_pageIntrouvable());
+    envoyerPage(res, 500, _pageIntrouvable());
   }
 };
 
@@ -109,17 +94,17 @@ const showContactLanding = async (req, res) => {
     const token = String(req.params.token || '').trim();
     const entry = token ? await qrContactTokens.get(token) : null;
     if (!entry) {
-      return res.status(404).type('html').send(_pageIntrouvable());
+      return envoyerPage(res, 404, _pageIntrouvable());
     }
 
     const [rows] = await pool.execute(
-      `SELECT nom, pseudo, alanyaPhone, avatar_url
+      `SELECT nom, pseudo, alanyaPhone
        FROM users
        WHERE alanyaID = ? AND exclus = 0`,
       [entry.alanyaID],
     );
     if (rows.length === 0) {
-      return res.status(404).type('html').send(_pageIntrouvable());
+      return envoyerPage(res, 404, _pageIntrouvable());
     }
 
     _pageIdentite(res, rows[0], {
@@ -128,7 +113,7 @@ const showContactLanding = async (req, res) => {
     });
   } catch (error) {
     console.error('[qrLanding] ERROR:', error);
-    res.status(500).type('html').send(_pageIntrouvable());
+    envoyerPage(res, 500, _pageIntrouvable());
   }
 };
 
