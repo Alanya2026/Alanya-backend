@@ -30,6 +30,8 @@ const SKIP = new Map([
   // POST par commodité (le ciblage voyage dans le corps), mais ne calcule
   // qu'une taille d'audience et n'écrit rien.
   ['POST /broadcasts/estimate', 'lecture déguisée en POST'],
+  // Aperçu d'un texte du site : le texte voyage dans le corps, rien n'est écrit.
+  ['POST /site/apercu', 'lecture déguisée en POST'],
   // Recherche d'une empreinte de document sensible : le contrôleur écrit
   // lui-même sa ligne (`documents.trace`), AVANT de répondre et même pour une
   // empreinte inconnue (404) — ce que ce journal, qui ne note que les succès
@@ -123,6 +125,16 @@ const ACTIONS = {
   'POST /billing/plans': { action: 'billing.plans.create', targetType: 'plan' },
   'PUT /billing/plans/:id': { action: 'billing.plans.update', targetType: 'plan', param: 'id' },
   'PUT /billing/features/:code': { action: 'billing.features.update', targetType: 'feature', param: 'code' },
+
+  // Site alanyabox.com
+  'PUT /site/reglages': { action: 'site.reglages', targetType: 'site' },
+  'POST /site/questions': { action: 'site.questions.create', targetType: 'site_question' },
+  'PUT /site/questions/:id': { action: 'site.questions.update', targetType: 'site_question', param: 'id' },
+  'DELETE /site/questions/:id': { action: 'site.questions.delete', targetType: 'site_question', param: 'id' },
+  'PUT /site/themes/:cle': { action: 'site.themes.update', targetType: 'site_theme', param: 'cle' },
+  'PUT /site/documents/:cle/brouillon': { action: 'site.documents.draft', targetType: 'site_document', param: 'cle' },
+  'DELETE /site/documents/:cle/brouillon': { action: 'site.documents.discard', targetType: 'site_document', param: 'cle' },
+  'POST /site/documents/:cle/publier': { action: 'site.documents.publish', targetType: 'site_document', param: 'cle' },
   'POST /billing/codes': { action: 'billing.codes.generate', targetType: 'billing' },
   'POST /billing/codes/:id/revoke': { action: 'billing.codes.revoke', targetType: 'code', param: 'id' },
   'POST /users/:id/billing/gift': { action: 'billing.gift', targetType: 'user', param: 'id' },

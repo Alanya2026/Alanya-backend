@@ -118,6 +118,17 @@ const publicOfferLimiter = rateLimit({
   message: { error: 'Trop de requêtes, patientez un instant', code: 'RATE_LIMITED' },
 });
 
+// Contenu du site, lu sans authentification : le serveur du site le relit
+// toutes les 30 secondes (304 la plupart du temps). 120 par minute laissent
+// de la marge à un rechargement manuel sans ouvrir la porte à l'aspiration.
+const siteContenuLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Trop de requêtes, patientez un instant', code: 'RATE_LIMITED' },
+});
+
 //  API générale
 // 300 requêtes par minute par IP
 const generalLimiter = rateLimit({
@@ -180,7 +191,7 @@ const stickerAnimeLimiter = rateLimit({
 const groupInviteJoinLimiter = limiteStickerPartage(30, 'Trop de liens consultés, patientez un instant');
 const groupInviteManageLimiter = limiteStickerPartage(10, 'Trop de réinitialisations, patientez un instant');
 
-module.exports = { adminLoginEmailLimiter, adminLoginIpLimiter, groupInviteJoinLimiter, groupInviteManageLimiter, authLimiter, registerLimiter, messageLimiter, uploadLimiter, qrResolveLimiter, generalLimiter,
+module.exports = { siteContenuLimiter, adminLoginEmailLimiter, adminLoginIpLimiter, groupInviteJoinLimiter, groupInviteManageLimiter, authLimiter, registerLimiter, messageLimiter, uploadLimiter, qrResolveLimiter, generalLimiter,
   mediaReadLimiter,
   phoneCheckLimiter,
   codeRedeemLimiter,

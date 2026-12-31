@@ -1169,6 +1169,35 @@ router.post('/users/:id/billing/gift',    adminAuth, requirePermission('billing.
 router.post('/users/:id/badge/revoke',    adminAuth, requirePermission('verifications.decide'), revokeBadge);
 router.post('/users/:id/badge/restore',   adminAuth, requirePermission('verifications.decide'), restoreBadge);
 
+// ── Site alanyabox.com : réglages, questions, documents légaux ──
+// Lire est ouvert à l'admin ; écrire, publier un document ou changer
+// l'adresse de support reste au super-admin, comme les réglages d'abonnement.
+const {
+  getSite,
+  putSiteReglages,
+  postSiteQuestion,
+  putSiteQuestion,
+  deleteSiteQuestion,
+  putSiteTheme,
+  putSiteBrouillon,
+  deleteSiteBrouillon,
+  postSitePublier,
+  getSiteVersion,
+  postSiteApercu,
+} = require('../controllers/admin/site');
+
+router.get('/site',                                  adminAuth, requirePermission('site.read'), getSite);
+router.post('/site/apercu',                          adminAuth, requirePermission('site.read'), postSiteApercu);
+router.get('/site/documents/:cle/versions/:numero',  adminAuth, requirePermission('site.read'), getSiteVersion);
+router.put('/site/reglages',                         adminAuth, requirePermission('site.write'), putSiteReglages);
+router.post('/site/questions',                       adminAuth, requirePermission('site.write'), postSiteQuestion);
+router.put('/site/questions/:id',                    adminAuth, requirePermission('site.write'), putSiteQuestion);
+router.delete('/site/questions/:id',                 adminAuth, requirePermission('site.write'), deleteSiteQuestion);
+router.put('/site/themes/:cle',                      adminAuth, requirePermission('site.write'), putSiteTheme);
+router.put('/site/documents/:cle/brouillon',         adminAuth, requirePermission('site.write'), putSiteBrouillon);
+router.delete('/site/documents/:cle/brouillon',      adminAuth, requirePermission('site.write'), deleteSiteBrouillon);
+router.post('/site/documents/:cle/publier',          adminAuth, requirePermission('site.write'), postSitePublier);
+
 const {
   listVerifications,
   countVerifications,

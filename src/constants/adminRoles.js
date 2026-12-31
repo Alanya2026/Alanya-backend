@@ -90,6 +90,9 @@ const ADMIN_PERMISSIONS = [
   // décider — les réglages et les prix restent au super-admin.
   'billing.read',
 
+  // Site alanyabox.com : lire le contenu et prévisualiser un texte.
+  'site.read',
+
   // Dossiers d'identité : tout administrateur instruit et décide (volet 5).
   // L'auteur de chaque décision est tracé, chaque ouverture de pièce aussi.
   'verifications.read',
@@ -152,6 +155,8 @@ const SUPER_ADMIN_ONLY = [
   // Générer ou annuler des codes d'activation : chaque code est une année
   // d'abonnement. Même niveau que l'abonnement offert.
   'billing.codes',
+  // Site alanyabox.com : réglages, questions, brouillons et publication des documents.
+  'site.write',
   // Publier un pack de stickers et régler le lancement (interrupteur, version
   // minimale) : ces gestes décident de ce que tous les comptes voient d'un
   // coup, comme l'interrupteur du payant. Charger et modérer restent à

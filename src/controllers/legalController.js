@@ -361,4 +361,6 @@ module.exports = {
   // Le gabarit commun, pour les autres pages publiques (/coffre).
   renderPage: _page,
   escapeHtml: _esc,
+  // Adresse de support par défaut du site (réglage support_email absent).
+  SUPPORT,
 };

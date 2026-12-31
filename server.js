@@ -43,6 +43,7 @@ const contactRoutes      = require('./src/routes/contacts');
 const contactListRoutes  = require('./src/routes/contactLists');
 const backupRoutes       = require('./src/routes/backup');
 const billingRoutes      = require('./src/routes/billing');
+const siteRoutes         = require('./src/routes/site');
 const paymentsRoutes     = require('./src/routes/payments');
 const alanyaPhoneRoutes  = require('./src/routes/alanyaPhone');
 // verificationRoutes : tables et contrôleurs conservés, route non montée
@@ -210,6 +211,7 @@ app.use('/api/contacts',      contactRoutes);
 app.use('/api/contact-lists', contactListRoutes);
 app.use('/api/backup',        backupRoutes);
 app.use('/api/billing',       billingRoutes);
+app.use('/api/site',          siteRoutes);
 app.use('/api/payments',      paymentsRoutes);
 app.use('/api/alanya-phone',  alanyaPhoneRoutes);
 // /api/verification : mis en sommeil (comptes personnels sans dossier).
