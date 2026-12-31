@@ -2,7 +2,7 @@ const fs = require('fs/promises');
 const path = require('path');
 
 // Paramètres applicatifs (stockés dans un fichier JSON, pas de table)
-const _SETTINGS_DEFAULTS = { maintenance: false, appName: 'Alanya', apiUrl: '' };
+const _SETTINGS_DEFAULTS = { maintenance: false, appName: 'AlanyaBox', apiUrl: '' };
 // __dirname = src/controllers/admin → racine projet = ../../../
 const _SETTINGS_FILE = path.join(__dirname, '../../../data/app-settings.json');
 

@@ -93,7 +93,7 @@ app.use('/', router);
     assert.match(r.texte, /<h1>Chats<\/h1>/);
     assert.match(r.texte, /3 stickers/);
     assert.ok(r.texte.includes(`href="alanya://sticker/${JETON}"`), 'bouton au schéma applicatif');
-    assert.match(r.texte, />Ouvrir dans Alanya</);
+    assert.match(r.texte, />Ouvrir dans AlanyaBox</);
     assert.ok(r.texte.includes('href="https://play.example/store?id=a&amp;b=2"'), 'repli Android, échappé');
     assert.ok(r.texte.includes('href="https://apps.example/app"'), 'repli iPhone');
     assert.match(r.texte, /noindex/);

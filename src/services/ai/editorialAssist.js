@@ -59,7 +59,7 @@ const KINDS = {
       + "en notification push : l'essentiel doit y tenir, dans chaque langue.",
   },
   status: {
-    label: 'un statut officiel publié par le compte Alanya',
+    label: 'un statut officiel publié par le compte AlanyaBox',
     guidance: 'Très court, une phrase. Se lit en un coup d\'œil par-dessus une image.',
   },
   cta: {
@@ -85,7 +85,7 @@ Règles de forme, sans exception :
   se suppriment pas.
 - Conserve les émojis, à leur place.
 - Conserve les sauts de ligne et les paragraphes.
-- « Alanya » est un nom de marque : jamais traduit, jamais translittéré.
+- « AlanyaBox » est un nom de marque : jamais traduit, jamais translittéré.
 - Ne conserve pas les URL en les traduisant : recopie-les à l'identique.
 - Traduis le sens, pas les mots. Une tournure naturelle dans la langue cible
   vaut mieux qu'un décalque du français.
@@ -195,7 +195,7 @@ function sanitizeTranslations(raw, targets) {
 /** La consigne système, identique pour toutes les demandes d'une même nature. */
 function buildTranslateSystem(kind) {
   const { label, guidance } = KINDS[kind];
-  return `Tu traduis le contenu officiel d'Alanya, une messagerie mobile.
+  return `Tu traduis le contenu officiel d'AlanyaBox, une messagerie mobile.
 
 Le texte est ${label}.
 ${guidance}
@@ -253,7 +253,7 @@ const SEVERITIES = ['bloquant', 'attention', 'suggestion'];
 
 function buildReviewSystem(kind) {
   const { label, guidance } = KINDS[kind];
-  return `Tu relis le contenu officiel d'Alanya, une messagerie mobile, avant publication.
+  return `Tu relis le contenu officiel d'AlanyaBox, une messagerie mobile, avant publication.
 
 Le texte est ${label}.
 ${guidance}

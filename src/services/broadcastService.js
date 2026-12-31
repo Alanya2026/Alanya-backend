@@ -381,7 +381,7 @@ async function sendBroadcastPushBatch({ broadcastId, idFrom, idTo }) {
         broadcastId: String(broadcastId),
         senderId: String(b.sender_id),
         kind: String(Number(b.kind) || 0),
-        title: 'Alanya',
+        title: 'AlanyaBox',
         body,
       });
       for (let i = 0; i < tokens.length; i += PUSH_BATCH) {

@@ -29,7 +29,7 @@ const svc = require('./appNiveauService');
   reglages = { app_niveau_min: 2, app_maj_url: 'https://alanya237.com/app' };
   const refus = await svc.refusNiveau({ niveau: 1 });
   assert.deepStrictEqual(refus, {
-    error: 'Mettez à jour Alanya pour continuer', code: 'APP_MISE_A_JOUR_REQUISE',
+    error: 'Mettez à jour AlanyaBox pour continuer', code: 'APP_MISE_A_JOUR_REQUISE',
     niveauMin: 2, url: 'https://alanya237.com/app',
   });
   assert.strictEqual((await svc.refusNiveau({ niveau: undefined })).code, 'APP_MISE_A_JOUR_REQUISE', 'sans niveau = trop ancienne');

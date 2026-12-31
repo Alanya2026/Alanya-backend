@@ -147,7 +147,7 @@ const applyPreviewPolicy = (prefs, { title, body, senderName, isGroup }) => {
       body: 'Nouveau message',
     };
   }
-  return { title: 'Alanya', body: 'Nouveau message' };
+  return { title: 'AlanyaBox', body: 'Nouveau message' };
 };
 
 module.exports = {

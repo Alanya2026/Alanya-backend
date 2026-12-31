@@ -23,7 +23,7 @@ const CONVERSATION_CHIFFREE = 'CONVERSATION_CHIFFREE';
  * connaissent pas le code : c'est cette phrase qu'un client générique
  * pourrait montrer, d'où la consigne de mise à jour.
  */
-const MESSAGE_CHIFFREE = 'Cette conversation est chiffrée : mettez à jour Alanya pour y écrire';
+const MESSAGE_CHIFFREE = 'Cette conversation est chiffrée : mettez à jour AlanyaBox pour y écrire';
 /** Un corps chiffré dans un fil qui ne l'est pas. */
 const CONVERSATION_NON_CHIFFREE = 'E2EE_CONVERSATION_NON_CHIFFREE';
 /** Un message chiffré ne se recopie pas : le serveur n'a pas son contenu. */

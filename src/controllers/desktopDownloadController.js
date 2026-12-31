@@ -85,9 +85,9 @@ const TEXTES = {
   fr: {
     titre: 'AlanyaBox Coffre-fort pour Windows et Linux',
     description:
-      "Le coffre-fort Alanya sur l'ordinateur : parcourir, ajouter, télécharger et ranger ses fichiers, et sauvegarder des dossiers du PC.",
+      "Le coffre-fort AlanyaBox sur l'ordinateur : parcourir, ajouter, télécharger et ranger ses fichiers, et sauvegarder des dossiers du PC.",
     h1: 'AlanyaBox Coffre-fort sur ordinateur',
-    chapo: "Votre coffre-fort Alanya sur Windows et Linux : parcourir et regarder vos fichiers, en ajouter par glisser-déposer, les télécharger, les ranger, et sauvegarder des dossiers du PC.",
+    chapo: "Votre coffre-fort AlanyaBox sur Windows et Linux : parcourir et regarder vos fichiers, en ajouter par glisser-déposer, les télécharger, les ranger, et sauvegarder des dossiers du PC.",
     bientot: "Bientôt disponible. Revenez dans quelques jours.",
     version: (v, d) => `Version ${v}${d ? ` · ${d}` : ''}`,
     windows: 'Télécharger pour Windows',
@@ -109,7 +109,7 @@ const TEXTES = {
     connecter: 'Se connecter',
     connEtapes: [
       "Ouvrez l'application sur l'ordinateur : elle affiche un code QR.",
-      'Sur votre téléphone, ouvrez Alanya › Compte et sécurité › Lier un nouvel appareil.',
+      'Sur votre téléphone, ouvrez AlanyaBox › Compte et sécurité › Lier un nouvel appareil.',
       'Scannez le code, puis confirmez sur le téléphone.',
     ],
     mettreAJour: "Mettre à jour : quand une nouvelle version sort, l'application le signale. Téléchargez-la ici et installez-la par-dessus, sans perdre votre connexion.",
@@ -145,7 +145,7 @@ const TEXTES = {
     connecter: 'Sign in',
     connEtapes: [
       'Open the app on the computer: it shows a QR code.',
-      'On your phone, open Alanya › Account and security › Link a new device.',
+      'On your phone, open AlanyaBox › Account and security › Link a new device.',
       'Scan the code, then confirm on the phone.',
     ],
     mettreAJour: 'Updating: when a new version comes out, the app tells you. Download it here and install it over the old one; you stay signed in.',

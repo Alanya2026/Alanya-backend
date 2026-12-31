@@ -5,8 +5,8 @@ const path = require('path');
 // Adresse d'envoi : MAIL_FROM, ou SMTP_FROM pour les anciennes installations.
 // Chez Postmark et Bird, elle doit appartenir à un domaine/expéditeur vérifié.
 const fromEmail = process.env.MAIL_FROM || process.env.SMTP_FROM;
-const fromName = process.env.MAIL_FROM_NAME || 'Alanya';
-const appName = process.env.APP_NAME || 'Alanya';
+const fromName = process.env.MAIL_FROM_NAME || 'AlanyaBox';
+const appName = process.env.APP_NAME || 'AlanyaBox';
 const logoUrl = process.env.LOGO_URL || '';
 const baseTemplatePath = path.join(__dirname, '..', 'templates', 'email-template.html');
 const baseTemplate = fs.readFileSync(baseTemplatePath, 'utf8');

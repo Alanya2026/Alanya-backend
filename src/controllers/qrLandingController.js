@@ -32,13 +32,13 @@ const _formatPhone = (phone) =>
 
 const _pageIntrouvable = () =>
   _page({
-    titre: 'Code Alanya expiré',
+    titre: 'Code AlanyaBox expiré',
     corps: `
     <div class="initiale">?</div>
     <h1>Ce code n'est plus valide</h1>
     <p class="note">
       Il a peut-être été régénéré par son propriétaire. Demandez-lui de vous
-      partager son code Alanya à nouveau.
+      partager son code AlanyaBox à nouveau.
     </p>`,
   });
 
@@ -50,7 +50,7 @@ const _pageIntrouvable = () =>
  * relais sans toucher cette page le jour où ils existent.
  */
 const _pageIdentite = (res, u, { lienApp, noteValidite = '' }) => {
-  const nom = (u.nom || '').trim() || (u.pseudo || '').trim() || 'Utilisateur Alanya';
+  const nom = (u.nom || '').trim() || (u.pseudo || '').trim() || 'Utilisateur AlanyaBox';
   const avatar = _sanitizeUrl(u.avatar_url);
   const phone = _formatPhone(u.alanyaPhone);
 
@@ -62,15 +62,15 @@ const _pageIdentite = (res, u, { lienApp, noteValidite = '' }) => {
       : `<div class="initiale">${_esc(nom.charAt(0).toUpperCase())}</div>`}
     <h1>${_esc(nom)}</h1>
     ${u.pseudo ? `<p class="pseudo">@${_esc(u.pseudo)}</p>` : ''}
-    ${phone ? `<p class="ident">Alanya ID ${_esc(phone)}</p>` : ''}
-    <a class="bouton" href="${_esc(lienApp)}">Ouvrir dans Alanya</a>
+    ${phone ? `<p class="ident">ID AlanyaBox ${_esc(phone)}</p>` : ''}
+    <a class="bouton" href="${_esc(lienApp)}">Ouvrir dans AlanyaBox</a>
     ${boutonsStore}
     <p class="note">
-      Ouvrez ce lien depuis votre téléphone : Alanya vous proposera d'ajouter
+      Ouvrez ce lien depuis votre téléphone : AlanyaBox vous proposera d'ajouter
       ${_esc(nom)} à vos contacts préférés.${noteValidite}
     </p>`;
 
-  res.type('html').send(_page({ titre: `${nom} sur Alanya`, corps }));
+  res.type('html').send(_page({ titre: `${nom} sur AlanyaBox`, corps }));
 };
 
 // Code PERMANENT (/q/u/) — réservé aux futurs comptes business : tant que le

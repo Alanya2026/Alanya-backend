@@ -6,7 +6,7 @@ const { ACCOUNT_TYPE } = require('../../constants/accountTypes');
 const { validate } = require('../../utils/alanyaPhone');
 
 // ── L'identité imposée doit rester créable ──────────────────────────
-// Le garde des noms réserve « Alanya » à tout le monde SAUF au compte officiel.
+// Le garde des noms réserve « AlanyaBox » (et « Alanya ») à tout le monde SAUF au compte officiel.
 // Si quelqu'un modifie OFFICIAL_BRAND d'un côté sans l'autre, la création
 // échoue en 500 sans que rien ne l'ait signalé avant la production.
 const guard = guardDisplayNames({

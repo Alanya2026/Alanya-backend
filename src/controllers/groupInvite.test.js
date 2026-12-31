@@ -227,7 +227,7 @@ const groupe = (id, opts = {}) => {
   r = await appeler(ctrl.joinByInvite, { user: 4, params: { token: jeton } });
   assert.strictEqual(r.statusCode, 409);
   assert.strictEqual(r.body.code, 'E2EE_MISE_A_JOUR_REQUISE');
-  assert.strictEqual(r.body.error, 'Mettez d\'abord à jour Alanya pour rejoindre ce groupe');
+  assert.strictEqual(r.body.error, 'Mettez d\'abord à jour AlanyaBox pour rejoindre ce groupe');
   assert.ok(!membres(10).has(4), 'ni entrée ni demande');
   db.convs.get(10).e2ee = null;
   db.appareils = [];

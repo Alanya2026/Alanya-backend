@@ -3,7 +3,7 @@ const path = require('path');
 const { BRAND, LAYOUT } = require('./theme');
 
 const LOGO_PATH = path.join(__dirname, '../../../assets/brand/logo.png');
-const APP_NAME = 'Alanya';
+const APP_NAME = 'AlanyaBox';
 const APP_TAGLINE = 'Administration';
 
 function logoExists() {
@@ -283,7 +283,7 @@ function drawCoverPage(doc, {
       characterSpacing: 1.8,
     });
   doc.font('Helvetica').fontSize(8.5).fillColor(BRAND.inkLight)
-    .text('Réservé aux administrateurs Alanya — ne pas diffuser sans autorisation.', margin, noteY + 34, {
+    .text('Réservé aux administrateurs AlanyaBox — ne pas diffuser sans autorisation.', margin, noteY + 34, {
       width: contentW,
       align: 'center',
     });

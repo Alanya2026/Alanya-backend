@@ -12,7 +12,7 @@ const getTier = (canonical) => {
 
 const validate = (canonical) => {
   if (!canonical) {
-    return { ok: false, error: 'Numéro Alanya requis', code: 'PHONE_REQUIRED' };
+    return { ok: false, error: 'Numéro AlanyaBox requis', code: 'PHONE_REQUIRED' };
   }
   if (!/^\d+$/.test(canonical)) {
     return { ok: false, error: 'Le numéro ne doit contenir que des chiffres', code: 'PHONE_NOT_NUMERIC' };

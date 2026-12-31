@@ -37,7 +37,7 @@ const _relativeTime = (date) => {
   return new Date(date).toLocaleDateString('fr-FR');
 };
 
-const _appName = process.env.APP_NAME || 'Alanya';
+const _appName = process.env.APP_NAME || 'AlanyaBox';
 
 const _buildUserMailFrom = () => defaultFrom();
 

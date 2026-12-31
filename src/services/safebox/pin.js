@@ -592,7 +592,7 @@ function enveloppe({ to, subject, heading, intro, bodyHtml, text }) {
     subject,
     text,
     html: renderHtmlEmail({
-      title: subject, preheader: intro, eyebrow: process.env.APP_NAME || 'Alanya', heading,
+      title: subject, preheader: intro, eyebrow: process.env.APP_NAME || 'AlanyaBox', heading,
       intro: escapeHtml(intro), bodyHtml,
     }),
   };
@@ -603,7 +603,7 @@ function courrierCode({ to, code }) {
   const intro = 'Voici le code pour choisir un nouveau code PIN pour votre coffre-fort.';
   return enveloppe({
     to,
-    subject: 'Votre code pour le coffre-fort Alanya',
+    subject: 'Votre code pour le coffre-fort AlanyaBox',
     heading: 'Code PIN oublié',
     intro,
     bodyHtml: `
