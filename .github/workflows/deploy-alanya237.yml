@@ -45,6 +45,8 @@ jobs:
           npm run test:roles
           npm run test:socle
           npm run test:billing
+          npm run test:site
+          npm run test:erreurs
           npm run test:ai
           npm run test:trips
           npm run test:media

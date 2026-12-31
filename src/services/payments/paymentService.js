@@ -98,12 +98,17 @@ async function preparePayment({ alanyaID, channel, msisdn, now = new Date() }) {
   return { provider, number };
 }
 
+/**
+ * Un achat du site en attente ne compte pas : il a pu être lancé par un
+ * proche, ou par n'importe qui connaissant l'ID, et il ne fait rien composer
+ * sur le téléphone du titulaire.
+ */
 async function pendingPaymentId(alanyaID, now = new Date()) {
   const [[pending]] = await pool.execute(
     `SELECT id FROM payment
-      WHERE alanyaID = ? AND status IN (?, ?) AND created_at > ?
+      WHERE alanyaID = ? AND status IN (?, ?) AND created_at > ? AND purpose <> ?
       ORDER BY id DESC LIMIT 1`,
-    [alanyaID, P.CREATED, P.PENDING, new Date(now.getTime() - PENDING_TTL_MS)],
+    [alanyaID, P.CREATED, P.PENDING, new Date(now.getTime() - PENDING_TTL_MS), PAYMENT_PURPOSE.SITE],
   );
   return pending?.id ?? null;
 }
@@ -163,13 +168,18 @@ async function insertPayment(conn, {
  * chemin vers un état final, pour que ce qui dépend du paiement (une commande
  * de numéro) se solde avec lui.
  */
-async function initiatePayment({ paymentId, provider, number, amount, currency }) {
+async function initiatePayment({ paymentId, provider, number, amount, currency, checkout = null }) {
   try {
-    const r = await provider.initiate({ paymentId, amount, currency, msisdn: number });
+    const r = await provider.initiate({ paymentId, amount, currency, msisdn: number, checkout });
     await pool.execute(
       'UPDATE payment SET provider_ref = ?, status = ? WHERE id = ? AND status = ?',
       [r.providerRef, P.PENDING, paymentId, P.CREATED],
     );
+    // Colonne de la migration 139 : écrite seulement par un fournisseur qui
+    // remet un jeton (CinetPay). Les autres parcours ne la touchent pas.
+    if (r.notifyToken) {
+      await pool.execute('UPDATE payment SET provider_token = ? WHERE id = ?', [r.notifyToken, paymentId]);
+    }
     return {
       paymentId,
       status: 'pending',
@@ -177,6 +187,7 @@ async function initiatePayment({ paymentId, provider, number, amount, currency }
       currency,
       provider: provider.name,
       nextAction: r.nextAction ?? null,
+      providerTxn: r.providerTxn ?? null,
     };
   } catch (err) {
     console.error('[paiement] fournisseur injoignable :', err.message);
@@ -206,6 +217,11 @@ async function startPayment({ alanyaID, plan, provider, channel, number, purpose
  * échec ou une expiration abandonne la commande de la même façon, ce qui
  * rend le numéro aux autres.
  *
+ * Un abonnement confirmé APRÈS l'expiration du paiement chez nous (l'acheteur
+ * a validé sur son téléphone au-delà des trente minutes) est quand même
+ * accordé : l'argent est encaissé, et une période ne prive personne de rien.
+ * Un numéro, lui, a déjà été rendu aux autres : pas de retour en arrière.
+ *
  * @param {'succeeded'|'failed'|'expired'|'pending'} outcome
  */
 async function settlePayment(paymentId, { outcome, failureCode = null }, now = new Date()) {
@@ -214,6 +230,7 @@ async function settlePayment(paymentId, { outcome, failureCode = null }, now = n
   let status = null;
   let changed = false;
   let isPhone = false;
+  let isSite = false;
   let plan = null;
   let appended = null;
   let phoneChange = null;
@@ -225,8 +242,10 @@ async function settlePayment(paymentId, { outcome, failureCode = null }, now = n
     alanyaID = p.alanyaID;
     status = Number(p.status);
     isPhone = Number(p.purpose) === PAYMENT_PURPOSE.PHONE_NUMBER;
+    isSite = Number(p.purpose) === PAYMENT_PURPOSE.SITE;
+    const lateSuccess = status === P.EXPIRED && outcome === 'succeeded' && !isPhone;
 
-    if (!FINAL.has(status)) {
+    if (!FINAL.has(status) || lateSuccess) {
       if (outcome === 'succeeded') {
         if (isPhone) {
           phoneChange = await applyOrderForPayment(conn, { paymentId: p.id, now });
@@ -236,12 +255,21 @@ async function settlePayment(paymentId, { outcome, failureCode = null }, now = n
             alanyaID, plan, now, graceUntil: await graceToPreserve(now),
             source: PERIOD_SOURCE.PAYMENT, paymentId: p.id,
           });
-          await conn.execute(
-            'UPDATE subscriber SET renew_channel = ?, renew_msisdn = ? WHERE alanyaID = ?',
-            [p.channel, p.msisdn, alanyaID],
-          );
+          // Le moyen du prochain renouvellement automatique : un paiement fait
+          // depuis l'application. Un achat du site n'a pas de numéro, et son
+          // payeur n'est peut-être pas le titulaire.
+          if (p.msisdn) {
+            await conn.execute(
+              'UPDATE subscriber SET renew_channel = ?, renew_msisdn = ? WHERE alanyaID = ?',
+              [p.channel, p.msisdn, alanyaID],
+            );
+          }
         }
-        await conn.execute('UPDATE payment SET status = ?, confirmed_at = ? WHERE id = ?', [P.SUCCEEDED, now, p.id]);
+        // failure_code s'efface : un succès tardif arrive sur un paiement expiré.
+        await conn.execute(
+          'UPDATE payment SET status = ?, confirmed_at = ?, failure_code = NULL WHERE id = ?',
+          [P.SUCCEEDED, now, p.id],
+        );
         status = P.SUCCEEDED;
         changed = true;
       } else if (outcome === 'failed' || outcome === 'expired') {
@@ -266,6 +294,8 @@ async function settlePayment(paymentId, { outcome, failureCode = null }, now = n
   if (changed && isPhone) {
     emitPaymentUpdate(alanyaID, paymentId, status);
     await announcePhoneSettlement({ alanyaID, status, change: phoneChange, failureCode: finalFailure });
+  } else if (changed && isSite) {
+    await announceSiteSettlement({ alanyaID, paymentId, status, plan, appended, now });
   } else if (changed) {
     emitPaymentUpdate(alanyaID, paymentId, status);
     if (status === P.SUCCEEDED) {
@@ -313,6 +343,30 @@ async function announcePhoneSettlement({ alanyaID, status, change, failureCode }
   }
 }
 
+/**
+ * Après la transaction d'un achat du site. Le titulaire n'apprend que ce qui
+ * lui est acquis : un essai qui échoue a pu être lancé par n'importe qui
+ * connaissant son ID, il n'en est pas prévenu. Pas de `payment:updated` non
+ * plus : aucun écran de l'application n'attend ce paiement. Le reçu part à
+ * l'acheteur, s'il a laissé une adresse.
+ */
+async function announceSiteSettlement({ alanyaID, paymentId, status, plan, appended, now }) {
+  if (status !== P.SUCCEEDED) return;
+  notifyEntitlementsChanged(alanyaID);
+  try {
+    await scheduleChainJobs(alanyaID, appended.end, Number(plan.reminder_days), now);
+  } catch (err) {
+    console.error(`[paiement] jobs d'échéance de ${alanyaID} :`, err.message);
+  }
+  await pushBilling(alanyaID, messages.sitePurchaseSucceeded({ until: appended.end, plan }));
+  try {
+    // Chargé ici : le reçu lit le site, qui lit les paiements.
+    await require('../site/recuAchat').envoyerRecu(paymentId);
+  } catch (err) {
+    console.error(`[achat] reçu du paiement ${paymentId} :`, err.message);
+  }
+}
+
 const safeJson = (buf) => {
   try { return JSON.parse(buf.toString('utf8')); } catch { return { brut: buf.toString('utf8').slice(0, 2000) }; }
 };
@@ -332,19 +386,33 @@ async function handleWebhook(providerName, { headers, rawBody }) {
     parsed = { signatureOk: false, providerRef: null, eventType: 'illisible', raw: safeJson(rawBody) };
   }
 
+  // `SELECT *` : la colonne provider_token (migration 139) n'est lue que si
+  // elle existe ; les fournisseurs sans jeton n'en ont pas besoin.
   const [[payment]] = parsed.providerRef
     ? await pool.execute(
-      'SELECT id FROM payment WHERE provider = ? AND provider_ref = ?',
+      'SELECT * FROM payment WHERE provider = ? AND provider_ref = ?',
       [providerName, parsed.providerRef],
     )
     : [[null]];
 
-  await pool.execute(
-    `INSERT INTO payment_event (payment_id, provider, event_type, signature_ok, payload)
-     VALUES (?, ?, ?, ?, ?)`,
-    [payment?.id ?? null, providerName, String(parsed.eventType || 'inconnu').slice(0, 40),
-      parsed.signatureOk ? 1 : 0, JSON.stringify(parsed.raw ?? {})],
-  );
+  // Un fournisseur qui authentifie sa notification par le jeton remis à la
+  // création (CinetPay) : true, false, ou null s'il n'y a rien à comparer.
+  let tokenCheck = null;
+  if (typeof provider.verifyNotification === 'function') {
+    tokenCheck = provider.verifyNotification(parsed, payment);
+    parsed.signatureOk = tokenCheck === true;
+  }
+
+  await logPaymentEvent(payment?.id ?? null, providerName, parsed.eventType, parsed.signatureOk, parsed.raw);
+
+  if (provider.confirmsByStatus) {
+    if (tokenCheck === false) throw new BillingError('INVALID_SIGNATURE', 401, 'Jeton de notification invalide');
+    if (!payment) return { accepted: false, reason: 'unknown_ref' };
+    // La notification ne dit rien qui fasse foi : l'issue se lit chez le
+    // fournisseur, par un appel authentifié.
+    const settled = await confirmByStatus(payment, provider);
+    return { accepted: true, status: settled.status };
+  }
 
   if (!parsed.signatureOk) throw new BillingError('INVALID_SIGNATURE', 401, 'Signature invalide');
   // Référence inconnue : on accuse réception pour que le fournisseur cesse
@@ -355,13 +423,40 @@ async function handleWebhook(providerName, { headers, rawBody }) {
   return { accepted: true, status: settled.status };
 }
 
+async function logPaymentEvent(paymentId, providerName, eventType, signatureOk, raw) {
+  await pool.execute(
+    `INSERT INTO payment_event (payment_id, provider, event_type, signature_ok, payload)
+     VALUES (?, ?, ?, ?, ?)`,
+    [paymentId, providerName, String(eventType || 'inconnu').slice(0, 40),
+      signatureOk ? 1 : 0, JSON.stringify(raw ?? {})],
+  );
+}
+
+/**
+ * Demande l'issue d'un paiement à son fournisseur et la règle si elle est
+ * tranchée. Une réponse tranchée va au journal des événements : c'est elle qui
+ * a décidé. Une attente n'y va pas (la page de retour demande toutes les
+ * quinze secondes).
+ *
+ * @param {{ id: number, provider_ref: string, status: number }} payment
+ */
+async function confirmByStatus(payment, provider, now = new Date()) {
+  const r = await provider.fetchStatus(payment.provider_ref);
+  if (r.outcome === 'succeeded' || r.outcome === 'failed') {
+    await logPaymentEvent(payment.id, provider.name, `statut:${r.eventType || r.outcome}`, true, r.raw ?? { outcome: r.outcome });
+    return settlePayment(payment.id, r, now);
+  }
+  return { status: PAYMENT_STATUS_NAME[Number(payment.status)], changed: false };
+}
+
 /**
  * Réconciliation : un webhook peut se perdre. Au-delà de deux minutes, on
- * demande au fournisseur ; au-delà de trente, le paiement expire.
+ * demande au fournisseur ; au-delà de trente, le paiement expire — sauf si le
+ * fournisseur, interrogé une dernière fois, a tranché.
  */
 async function reconcilePending(now = new Date()) {
   const [rows] = await pool.execute(
-    `SELECT id, provider, provider_ref, created_at FROM payment
+    `SELECT id, provider, provider_ref, status, created_at FROM payment
       WHERE status IN (?, ?) AND created_at < ?
       ORDER BY id ASC LIMIT 200`,
     [P.CREATED, P.PENDING, new Date(now.getTime() - RECONCILE_AFTER_MS)],
@@ -369,16 +464,25 @@ async function reconcilePending(now = new Date()) {
   let settled = 0;
   for (const row of rows) {
     try {
-      if (now - new Date(row.created_at) > PENDING_TTL_MS) {
-        await settlePayment(row.id, { outcome: 'expired', failureCode: 'TIMEOUT' }, now);
-        settled++;
-        continue;
-      }
       const provider = providers.get(row.provider);
-      if (!provider || !row.provider_ref) continue;
-      const r = await provider.fetchStatus(row.provider_ref);
-      if (r.outcome === 'succeeded' || r.outcome === 'failed') {
+      let r = { outcome: 'pending' };
+      if (provider && row.provider_ref) {
+        try {
+          r = provider.confirmsByStatus
+            ? await confirmByStatus(row, provider, now).then((s) => ({ outcome: s.changed ? 'settled' : 'pending' }))
+            : await provider.fetchStatus(row.provider_ref);
+        } catch (err) {
+          // Fournisseur injoignable : l'expiration reste due.
+          console.error(`[paiement] statut de ${row.id} :`, err.message);
+        }
+      }
+      if (r.outcome === 'settled') {
+        settled++;
+      } else if (r.outcome === 'succeeded' || r.outcome === 'failed') {
         await settlePayment(row.id, r, now);
+        settled++;
+      } else if (now - new Date(row.created_at) > PENDING_TTL_MS) {
+        await settlePayment(row.id, { outcome: 'expired', failureCode: 'TIMEOUT' }, now);
         settled++;
       }
     } catch (err) {
@@ -408,6 +512,7 @@ module.exports = {
   settlePayment,
   announcePhoneSettlement,
   handleWebhook,
+  confirmByStatus,
   reconcilePending,
   registerPaymentJobHandlers,
 };

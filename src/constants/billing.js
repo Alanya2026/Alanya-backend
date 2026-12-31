@@ -75,6 +75,10 @@ const PAYMENT_PURPOSE = Object.freeze({
   // Achat d'un numéro Alanya choisi (migration 089) : aucun plan, aucune
   // période — ce qui est acheté se lit dans `alanya_phone_order`.
   PHONE_NUMBER: 3,
+  // Abonnement payé sur alanyabox.com pour l'ID AlanyaBox saisi (migration
+  // 139) : par le titulaire ou par un proche, sans session. Ce qui est propre
+  // au site (référence publique, reçu) se lit dans `site_purchase`.
+  SITE: 4,
 });
 
 /** `alanya_phone_order.status` (migration 089) */

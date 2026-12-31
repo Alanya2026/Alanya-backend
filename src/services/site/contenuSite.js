@@ -24,6 +24,8 @@ const { getBillingSettings } = require('../billing/settings');
 const { getSafeboxSettings } = require('../safebox/settings');
 const { lireApk } = require('../../utils/androidApk');
 const { lireVersion } = require('../../controllers/desktopDownloadController');
+const cinetpay = require('../payments/providers/cinetpay');
+const { achatPossible, argentReelSite } = require('./achatRegles');
 
 /** Change quand la forme du contenu change de façon incompatible. */
 const SCHEMA = 1;
@@ -225,7 +227,9 @@ async function construire() {
     schema: SCHEMA,
     reglages: {
       supportEmail: reglages.support_email,
-      achatOuvert: reglages.achat_ouvert,
+      // Ouvert dans le back-office ET possible : en production, tant que les
+      // clés de production de CinetPay manquent, le bouton reste fermé.
+      achatOuvert: reglages.achat_ouvert && achatPossible({ argentReel: argentReelSite(cinetpay) }),
       boutiques: { play: reglages.lien_play || null, appStore: reglages.lien_app_store || null },
     },
     offres,

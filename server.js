@@ -161,6 +161,12 @@ app.use(express.json({
     if (req.originalUrl.startsWith('/api/payments/webhook/')) req.rawBody = Buffer.from(buf);
   },
 }));
+// Un fournisseur qui notifierait par formulaire : même corps brut.
+app.use('/api/payments/webhook/', express.urlencoded({
+  extended: false,
+  limit: '20kb',
+  verify: (req, _res, buf) => { req.rawBody = Buffer.from(buf); },
+}));
 // Médias. Les octets sont chez Backblaze ; `/uploads` ne sert plus aucun
 // fichier depuis le disque du serveur (retrait du stockage disque, 28/09/2026) :
 // il tranche l'expiration, puis redirige.

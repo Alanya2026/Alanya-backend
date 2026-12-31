@@ -16,6 +16,19 @@ const { fmtDay } = require('./billingTexts');
 
 const isTrial = (model) => Number(model) === BILLING_MODEL.TRIAL;
 
+/** Le nom d'une offre en français (`plan.name_i18n`), sinon son code. */
+function planLabel(plan) {
+  let noms = plan?.name_i18n;
+  if (typeof noms === 'string') {
+    try {
+      noms = JSON.parse(noms);
+    } catch {
+      noms = null;
+    }
+  }
+  return noms?.fr || plan?.code || 'AlanyaBox';
+}
+
 /**
  * @param {number} alanyaID
  * @param {{ type: string, title: string, body: string }} message
@@ -51,7 +64,7 @@ const messages = {
     ? {
       type: 'billing_reminder',
       title: daysLeft <= 1 ? 'Votre abonnement AlanyaBox prend fin demain' : `Votre abonnement AlanyaBox prend fin dans ${daysLeft} jours`,
-      body: 'Prenez un nouveau code sur le site pour continuer à envoyer des messages et à appeler.',
+      body: 'Renouvelez sur alanyabox.com avec votre ID AlanyaBox pour continuer à envoyer des messages et à appeler.',
     }
     : {
       type: 'billing_reminder',
@@ -81,7 +94,7 @@ const messages = {
     ? {
       type: 'billing_expired',
       title: 'Votre abonnement AlanyaBox a pris fin',
-      body: `Vous recevez toujours vos messages et vos appels, mais vous ne pouvez plus envoyer ni appeler. Entrez un nouveau code pour reprendre. Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}.`,
+      body: `Vous recevez toujours vos messages et vos appels, mais vous ne pouvez plus envoyer ni appeler. Renouvelez sur alanyabox.com avec votre ID AlanyaBox pour reprendre. Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}.`,
     }
     : {
       type: 'billing_expired',
@@ -99,6 +112,13 @@ const messages = {
     type: 'payment_succeeded',
     title: 'Paiement confirmé',
     body: `Votre abonnement AlanyaBox est actif jusqu'au ${fmtDay(until)}.`,
+  }),
+  // Achat sur alanyabox.com : payé par le titulaire ou par un proche, le texte
+  // ne dit pas qui.
+  sitePurchaseSucceeded: ({ until, plan }) => ({
+    type: 'payment_succeeded',
+    title: 'Abonnement AlanyaBox activé',
+    body: `Un paiement sur alanyabox.com a activé l'offre ${planLabel(plan)} jusqu'au ${fmtDay(until)}.`,
   }),
   paymentFailed: ({ failureCode, product = 'plus' }) => ({
     type: 'payment_failed',

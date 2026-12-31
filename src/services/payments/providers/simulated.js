@@ -31,8 +31,16 @@ function sign(rawBody) {
   return signSimulated(rawBody, secret());
 }
 
-async function initiate({ msisdn }) {
-  const providerRef = `SIM-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+/**
+ * Achat du site (`checkout`) : pas de numéro à lire, la réponse se choisit sur
+ * une fausse page de paiement (`answer`), comme l'acheteur paierait chez
+ * CinetPay. Sans réponse, le paiement reste en attente puis expire.
+ */
+async function initiate({ msisdn, checkout = null }) {
+  const providerRef = `SIM-${crypto.randomBytes(checkout ? 9 : 3).toString('hex').toUpperCase()}`;
+  if (checkout) {
+    return { providerRef, status: 'pending', nextAction: { type: 'redirect', url: checkout.simulatorUrl } };
+  }
   const plan = simulatedOutcome(msisdn);
   if (plan.outcome !== 'none') {
     const event = { providerRef, outcome: plan.outcome, failureCode: plan.failureCode ?? null };
@@ -65,4 +73,26 @@ async function fetchStatus() {
   return { outcome: 'pending' };
 }
 
-module.exports = { name, channels, initiate, parseWebhook, fetchStatus, sign };
+/** Les réponses de la fausse page de paiement du site. */
+const ANSWERS = Object.freeze({
+  succes: { outcome: 'succeeded' },
+  solde: { outcome: 'failed', failureCode: 'INSUFFICIENT_FUNDS' },
+  refus: { outcome: 'failed', failureCode: 'USER_DECLINED' },
+});
+
+/**
+ * La réponse choisie sur la fausse page : elle arrive par la file de jobs,
+ * puis par le chemin du webhook, comme une notification de CinetPay.
+ * @returns {Promise<boolean>} faux pour « aucune réponse »
+ */
+async function answer(providerRef, choice) {
+  const a = ANSWERS[choice];
+  if (!a) return false;
+  await enqueue('payment_sim_callback', { providerRef, outcome: a.outcome, failureCode: a.failureCode ?? null }, {
+    dedupeKey: `sim:${providerRef}:site`,
+    runAfter: new Date(Date.now() + 1000),
+  });
+  return true;
+}
+
+module.exports = { name, channels, initiate, parseWebhook, fetchStatus, sign, answer, ANSWERS };

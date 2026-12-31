@@ -12,6 +12,8 @@ const { rendre, rendreLigne, ICONES, ANCRE } = require('./texteSite');
 const { SiteError } = require('./erreurs');
 const { detailReglages, modifierReglages } = require('./reglages');
 const { contexte, rendreDocument, invaliderContenu, JETONS_DOCUMENTES } = require('./contenuSite');
+const cinetpay = require('../payments/providers/cinetpay');
+const { fournisseurSite, achatPossible, argentReelSite } = require('./achatRegles');
 
 const PAGES = ['accueil', 'offres', 'aide'];
 const LIMITES = Object.freeze({
@@ -121,6 +123,13 @@ async function etatAdmin() {
     icones: [...ICONES].sort(),
     jetons: JETONS_DOCUMENTES,
     limites: LIMITES,
+    // Pour avertir avant d'ouvrir l'achat : sans clés de production, l'achat
+    // ouvert reste refusé en production (sauf aux comptes testeurs).
+    achat: {
+      fournisseur: fournisseurSite(),
+      argentReel: argentReelSite(cinetpay),
+      possible: achatPossible({ argentReel: argentReelSite(cinetpay) }),
+    },
   };
 }
 
