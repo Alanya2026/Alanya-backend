@@ -126,7 +126,7 @@ Plan : `PLAN-DOCUMENTS-SENSIBLES.md` (app). Un envoi sensible mal formé (`isSen
 ### Abonnement
 | Code | Statut | Sens |
 |---|---|---|
-| `SUBSCRIPTION_REQUIRED` | 403 | Fonctionnalité Alanya Plus (`feature` joint) — l'application ouvre le panneau de l'offre. `feature: "outgoing"` : essai fini sans abonnement, le compte ne peut ni envoyer ni appeler (aussi sur `message:send_failed`, `call_failed`, `call_error`, `call_add_rejected` et `error`) |
+| `SUBSCRIPTION_REQUIRED` | 403 | Fonctionnalité Alanya Plus (`feature` joint) — l'application ouvre le panneau de l'offre. `feature: "outgoing"` : essai fini sans abonnement, le compte ne peut ni envoyer ni appeler (aussi sur `message:send_failed`, `call_failed`, `call_error`, `call_add_rejected` et `error`), ni partager un fichier du coffre (`POST /api/safebox/shares`). `feature: "safebox_write"` : coffre-fort en lecture seule, même règle que `outgoing` (voir la section Coffre-fort) |
 | `BILLING_NOT_ACTIVE` | 409 | Payant éteint : rien à payer |
 | `PAYMENT_PENDING` | 409 | Un paiement attend déjà (`paymentId` joint) — l'application reprend son attente |
 | `INVALID_MSISDN` | 400 | Numéro mobile money invalide |
@@ -237,6 +237,18 @@ rattraper. D'où un refus avant écriture plutôt qu'une réparation après.
 
 Routes `/api/safebox` (lots 1 à 4, conception : `docs/conception/coffre-fort.html`).
 L'application les traduira au lot 2 ; d'ici là, le repli lié au statut s'applique.
+
+**Lecture seule** (31/12/2026, CGU §3). Quand l'essai Découverte est fini (3 mois après
+l'inscription, jamais avant la fin de la grâce) et qu'aucun abonnement ne court — la règle de
+`feature: "outgoing"`, calculée par le même verrou —, le coffre refuse ce qui ajoute du contenu en
+`403 SUBSCRIPTION_REQUIRED` avec `feature: "safebox_write"` : un nouvel envoi
+(`POST /api/safebox/uploads`), l'audio d'un commentaire, le texte d'un commentaire (l'effacer passe)
+et « Garder dans mon coffre » (`POST /api/safebox/shares/:id/save`, fichier ou lot). Restent permis :
+lister, prévisualiser, télécharger (budgets inchangés), renommer, déplacer, créer un dossier, ajouter
+à un album sans copie, mettre à la corbeille, restaurer, vider la corbeille, et finir un envoi déjà
+réservé (reprise par le même `clientRef`, `uploads/:id/blocks`, `uploads/:id/complete`) ou l'annuler.
+`GET /api/safebox` porte `readOnly: true` dans cet état. Pendant la grâce, pour un abonné, l'équipe ou
+le compte officiel, rien ne change ; en cas de panne du calcul, le coffre reste ouvert.
 
 | Code | Statut | Sens |
 |---|---|---|

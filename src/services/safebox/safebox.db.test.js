@@ -98,6 +98,9 @@ const svc = createSafeboxService({
   // Pas de tables d'abonnement dans la base jetable : l'espace de base. Le
   // calcul Alanya Plus a son propre test (plusSpace.test.js).
   spaceFor: async (id, r) => ({ quotaBytes: r.baseQuotaBytes, maxFileBytes: r.maxFileBytes, plus: false }),
+  // Ni réglage ni période de facturation non plus : le coffre accepte les
+  // ajouts. La lecture seule (lot 4) a son test : lectureSeule.db.test.js.
+  canAdd: async () => true,
 });
 
 let ok = 0;

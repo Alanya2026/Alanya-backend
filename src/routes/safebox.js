@@ -1,6 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const auth = require('../middleware/auth');
+const requireOutgoing = require('../middleware/requireOutgoing');
 const c = require('../controllers/safeboxController');
 const pin = require('../controllers/safeboxPinController');
 const { safeboxLock: verrou } = require('../middleware/safeboxLock');
@@ -14,6 +15,13 @@ const router = express.Router();
  * télécharge directement chez MEGA S4 avec les adresses signées que rendent
  * ces routes. Tout est réservé au propriétaire du coffre (le partage arrive
  * au lot 3).
+ *
+ * Lecture seule (lot 4, 31/12/2026) : Découverte finie ou abonnement échu,
+ * même règle que l'envoi de messages. Le service refuse alors ce qui ajoute
+ * du contenu (nouvel envoi, commentaire, « Garder ») en 403
+ * `SUBSCRIPTION_REQUIRED`, `feature: "safebox_write"` ; consulter, télécharger,
+ * ranger, supprimer et finir un envoi commencé restent permis. Partager dans
+ * une discussion, c'est envoyer : `requireOutgoing`, comme les messages.
  *
  * Limites par compte, et non par IP (une classe ou un réseau mobile partagent
  * une adresse). Un album de 200 photos fait 200 réservations et autant de
@@ -44,7 +52,7 @@ const essaisPin = limite(20);
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: "{ quota: { quotaBytes, usedBytes, pendingBytes, trashBytes, byRoot }, roots: [{ id, root }], limits }"
+ *         description: "{ readOnly, quota: { quotaBytes, usedBytes, pendingBytes, trashBytes, byRoot }, roots: [{ id, root }], limits } — `readOnly` : Découverte finie sans abonnement, le coffre n'accepte plus de nouveaux fichiers (lot 4)"
  *       503:
  *         description: SAFEBOX_UNAVAILABLE — MEGA S4 ou SAFEBOX_KEY non configurés
  */
@@ -138,6 +146,8 @@ router.post('/folders/:id/files', auth, verrou, ecriture, c.addToFolder);
  *     responses:
  *       201:
  *         description: "{ fileId, blockSize, blockCount, size, blocks: [{ n, size, url }], preview, urlTtlSeconds }"
+ *       403:
+ *         description: "SUBSCRIPTION_REQUIRED, feature safebox_write — coffre en lecture seule ; la reprise d'un envoi déjà réservé (même clientRef) passe"
  *       409:
  *         description: SAFEBOX_QUOTA_EXCEEDED (usedBytes, quotaBytes, neededBytes joints)
  *       413:
@@ -207,13 +217,13 @@ router.delete('/files/:id', auth, verrou, ecriture, c.trashFile);
  * @swagger
  * /api/safebox/files/{id}/note:
  *   put:
- *     summary: "Texte du commentaire d'une photo (200 caractères au plus ; null ou vide : effacé). Privé"
+ *     summary: "Texte du commentaire d'une photo (200 caractères au plus ; null ou vide : effacé). Privé. Coffre en lecture seule : écrire est refusé (403 SUBSCRIPTION_REQUIRED, feature safebox_write), effacer passe"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
  * /api/safebox/files/{id}/note/audio:
  *   post:
- *     summary: "Réserver l'audio du commentaire (5 minutes au plus) : corps { size, plainSize, durationMs }, rend l'adresse d'envoi"
+ *     summary: "Réserver l'audio du commentaire (5 minutes au plus) : corps { size, plainSize, durationMs }, rend l'adresse d'envoi. 403 SUBSCRIPTION_REQUIRED (feature safebox_write) en lecture seule"
  *     tags: [Safebox]
  *     security:
  *       - bearerAuth: []
@@ -304,6 +314,8 @@ router.get('/plans', auth, lecture, c.plans);
  *     responses:
  *       400:
  *         description: SAFEBOX_SHARE_TOO_MANY (max joint), SAFEBOX_SHARE_INVALID
+ *       403:
+ *         description: "SUBSCRIPTION_REQUIRED, feature outgoing — partager, c'est envoyer : même verrou que les messages (le partage serait visible dans Reçus même sans message)"
  * /api/safebox/shares/received:
  *   get:
  *     summary: "Onglet Reçus — ce qu'on m'a envoyé par le coffre, du plus récent au plus ancien (?cursor=, ?pending=1 : pas encore entièrement gardés)"
@@ -346,7 +358,7 @@ router.get('/plans', auth, lecture, c.plans);
  *       - bearerAuth: []
  *     responses:
  *       403:
- *         description: SAFEBOX_SHARE_NO_SAVE — l'expéditeur a envoyé ce partage sans enregistrement
+ *         description: "SAFEBOX_SHARE_NO_SAVE — l'expéditeur a envoyé ce partage sans enregistrement ; SUBSCRIPTION_REQUIRED, feature safebox_write — mon coffre est en lecture seule"
  * /api/safebox/shares/{id}/recipients:
  *   get:
  *     summary: "Le suivi, pour l'expéditeur : chaque membre (gardé, téléchargé, pas encore)"
@@ -360,7 +372,7 @@ router.get('/plans', auth, lecture, c.plans);
  *     security:
  *       - bearerAuth: []
  */
-router.post('/shares', auth, verrou, ecriture, c.createShare);
+router.post('/shares', auth, verrou, ecriture, requireOutgoing, c.createShare);
 // Avant /shares/:id, que « received » ne prenne pas la place d'un numéro.
 router.get('/shares/received', auth, verrou, lecture, c.receivedShares);
 router.get('/shares/:id', auth, lecture, c.shareInfo);

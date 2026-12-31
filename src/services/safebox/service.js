@@ -66,6 +66,35 @@ async function notifierParDefaut(alanyaID, { type, title, body }) {
   await sendToUser(alanyaID, buildBillingPayload({ type, title, body, deeplink: 'alanya://safebox' }));
 }
 
+/**
+ * Le coffre accepte-t-il du nouveau contenu de ce compte ? (lot 4, 31/12/2026)
+ *
+ * Même règle que l'envoi de messages, sans la recopier : le verrou de
+ * l'émission (billing/outgoingGate.js, `outgoingDecision`). Oui pendant
+ * Découverte (3 mois après l'inscription, jamais avant la fin de la grâce),
+ * avec un abonnement en cours, pour l'équipe et le compte officiel, et hors
+ * régime essai ; ensuite, sans abonnement, le coffre est en lecture seule.
+ * Ce verrou s'ouvre en cas de panne : un abonné n'est jamais bloqué faute de
+ * calcul. Chargé à la demande.
+ */
+async function ajoutParDefaut(alanyaID) {
+  const { checkOutgoing } = require('../billing/outgoingGate');
+  return (await checkOutgoing(alanyaID)).allowed;
+}
+
+/**
+ * Refus d'un ajout au coffre en lecture seule (CGU §3 : les fichiers restent
+ * consultables et téléchargeables, il faut un abonnement pour en ajouter).
+ * `SUBSCRIPTION_REQUIRED`, que les applications déjà installées traduisent
+ * « réservé aux abonnés » ; `feature` dit que c'est le coffre.
+ */
+const lectureSeule = () => new SafeboxError(
+  'SUBSCRIPTION_REQUIRED',
+  403,
+  'Coffre-fort en lecture seule : il faut un abonnement pour y ajouter des fichiers',
+  { feature: 'safebox_write' },
+);
+
 function createSafeboxService({
   db = pool,
   getStorage = () => defaultStorage(),
@@ -75,6 +104,7 @@ function createSafeboxService({
   spaceFor = null,
   notify = process.env.NODE_ENV === 'test' ? null : notifierParDefaut,
   subscriptionOf = abonnementParDefaut,
+  canAdd = ajoutParDefaut,
 } = {}) {
   const espace = spaceFor || createPlusSpace({ db }).spaceFor;
 
@@ -332,6 +362,10 @@ function createSafeboxService({
     return {
       egress: sorties,
       pin: { enabled: pinActive },
+      // Lecture seule (lot 4) : Découverte finie, ou abonnement échu. Le coffre
+      // se consulte, se télécharge, se range et se vide ; il n'accepte plus de
+      // nouveaux fichiers. L'application grise ce qui ajoute.
+      readOnly: !(await canAdd(alanyaID)),
       quota: {
         quotaBytes: sonEspace.quotaBytes,
         plus: sonEspace.plus,
@@ -1354,6 +1388,8 @@ function createSafeboxService({
     const storage = ready();
     const f = await photoAMoi(alanyaID, fileId);
     const texte = R.normalizeNoteText(body.text);
+    // Lecture seule : écrire un commentaire ajoute du contenu ; l'effacer reste permis.
+    if (texte && !(await canAdd(alanyaID))) throw lectureSeule();
     await tx(async (conn) => {
       const id = await porteur(conn, alanyaID, f);
       const n = await lireNote(conn, id, true);
@@ -1379,6 +1415,9 @@ function createSafeboxService({
     const settings = await getSettings();
     const f = await photoAMoi(alanyaID, fileId);
     const { size, plainSize, durationMs } = R.validateNoteAudio(body);
+    // Lecture seule : un nouvel audio est refusé. Celui déjà réservé se
+    // termine (completeNoteAudio) ; le supprimer reste permis.
+    if (!(await canAdd(alanyaID))) throw lectureSeule();
     const quotaBytes = await quotaFor(alanyaID, settings);
     // L'audio va chez le fournisseur de sa photo.
     const prefix = `${providerMark(providerOf(f.prefix))}u/${accountTag(alanyaID, env)}/${crypto.randomUUID()}/`;
@@ -1496,6 +1535,9 @@ function createSafeboxService({
 
     const ref = R.normalizeClientRef(body.clientRef);
     const empreinteCompte = empreinte ? sourceFingerprint(alanyaID, empreinte, env) : null;
+    // Lu avant la transaction (le verrou a son cache), appliqué plus bas :
+    // seulement à un NOUVEL envoi.
+    const ajoutPermis = await canAdd(alanyaID);
 
     const resultat = await tx(async (conn) => {
       // Verrou du compte : deux réservations simultanées ne dépassent pas
@@ -1550,6 +1592,11 @@ function createSafeboxService({
           if (!sansMigration111(e)) throw e;
         }
       }
+      // 3. Coffre en lecture seule (Découverte finie, sans abonnement) : pas de
+      //    nouvel envoi. Un envoi déjà réservé se termine, qu'il reprenne par
+      //    ici (1.) ou par ses blocs (uploadUrls, uploadStatus, completeUpload,
+      //    jamais refusés) : sa place était prise quand l'ajout était permis.
+      if (!ajoutPermis) throw lectureSeule();
 
       const { usedBytes } = await usageOf(conn, alanyaID);
       const ajout = tailles.size + tailles.previewSize;
@@ -2575,6 +2622,9 @@ function createSafeboxService({
     if (Number(s.no_save || 0) && Number(s.sender_id) !== Number(alanyaID)) {
       throw new SafeboxError('SAFEBOX_SHARE_NO_SAVE', 403, "L'expéditeur a empêché l'enregistrement de ce partage");
     }
+    // Garder, c'est ajouter à mon coffre (et à mon espace) : refusé en lecture
+    // seule, un fichier comme un lot. Télécharger le partage reste permis.
+    if (!(await canAdd(alanyaID))) throw lectureSeule();
     if (estLot(s) && body.itemId == null) return garderLeLot(alanyaID, s, settings, body);
     const cible = estLot(s) ? await elementDuLot(s, body.itemId) : fichier;
     if (!cible) throw retire();
