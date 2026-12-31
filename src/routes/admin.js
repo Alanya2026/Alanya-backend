@@ -1198,6 +1198,18 @@ router.put('/site/documents/:cle/brouillon',         adminAuth, requirePermissio
 router.delete('/site/documents/:cle/brouillon',      adminAuth, requirePermission('site.write'), deleteSiteBrouillon);
 router.post('/site/documents/:cle/publier',          adminAuth, requirePermission('site.write'), postSitePublier);
 
+// ── Achats faits sur alanyabox.com (lot 5) ──
+// Les suivre est le travail de l'admin, comme les paiements : la liste, la
+// fiche (adresse du reçu masquée, jamais le numéro du payeur) et une nouvelle
+// demande d'issue au fournisseur. Celle-ci ne décide de rien : c'est la
+// contre-vérification de la page de retour et du balayage (confirmByStatus),
+// le fournisseur seul tranche. Elle est journalisée.
+const { getSiteAchats, getSiteAchat, postSiteAchatVerifier } = require('../controllers/admin/siteAchats');
+
+router.get('/site/achats',                           adminAuth, requirePermission('billing.purchases'), getSiteAchats);
+router.get('/site/achats/:ref',                      adminAuth, requirePermission('billing.purchases'), getSiteAchat);
+router.post('/site/achats/:ref/verifier',            adminAuth, requirePermission('billing.purchases'), postSiteAchatVerifier);
+
 const {
   listVerifications,
   countVerifications,

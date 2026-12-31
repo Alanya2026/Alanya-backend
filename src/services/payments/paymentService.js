@@ -504,6 +504,7 @@ function registerPaymentJobHandlers() {
 }
 
 module.exports = {
+  PENDING_TTL_MS,
   checkout,
   preparePayment,
   insertPayment,

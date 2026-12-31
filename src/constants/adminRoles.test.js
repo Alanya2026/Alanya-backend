@@ -38,6 +38,9 @@ assert.strictEqual(can(ROLE_SUPER_ADMIN, 'users.ban'), true);
 assert.strictEqual(can(ROLE_ADMIN, 'billing.codes'), false, 'générer des codes : super-admin');
 assert.strictEqual(can(ROLE_SUPER_ADMIN, 'billing.codes'), true);
 assert.strictEqual(can(ROLE_ADMIN, 'billing.read'), true, 'lister les codes : lecture');
+// Les achats du site (lot 5) : le suivi du support, au niveau des paiements.
+// Redemander l'issue au fournisseur ne décide de rien, à la différence d'un code.
+assert.strictEqual(can(ROLE_ADMIN, 'billing.purchases'), true, 'suivre les achats du site : admin');
 // Ce que l'admin garde : lire, diagnostiquer, retirer un contenu.
 assert.strictEqual(can(ROLE_ADMIN, 'documents.trace'), false, 'enquête par empreinte : super-admin');
 assert.strictEqual(can(ROLE_SUPER_ADMIN, 'documents.trace'), true);
@@ -68,11 +71,11 @@ for (const p of ['broadcasts.read', 'broadcasts.send', 'broadcasts.cancel', 'wel
 }
 // Rien hors de leur domaine.
 for (const p of ['broadcasts.send', 'welcome.read', 'reports.read', 'users.ban', 'users.role', 'users.export',
-  'safebox.settings', 'settings.read', 'stats.read']) {
+  'safebox.settings', 'settings.read', 'stats.read', 'billing.purchases']) {
   assert.ok(!can(COFFRE, p), `le gestionnaire du coffre ne devrait pas détenir ${p}`);
 }
 for (const p of ['safebox.read', 'safebox.delete', 'users.read', 'reports.read', 'users.role', 'official.create',
-  'billing.settings', 'stats.read']) {
+  'billing.settings', 'stats.read', 'billing.purchases']) {
   assert.ok(!can(DIFFUSION, p), `le gestionnaire des diffusions ne devrait pas détenir ${p}`);
 }
 // Le super-admin détient tout ce que détiennent les deux gestionnaires.
