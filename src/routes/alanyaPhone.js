@@ -1,5 +1,6 @@
 const express = require('express');
 const auth = require('../middleware/auth');
+const { refuserAchatStore } = require('../utils/canalApp');
 const { phoneCheckLimiter } = require('../middleware/rateLimiter');
 const {
   getPhoneOffer,
@@ -100,6 +101,6 @@ router.delete('/hold', auth, releasePhone);
  *       409:
  *         description: PHONE_HOLD_EXPIRED, PAYMENT_PENDING (`paymentId` joint — l'application reprend l'attente)
  */
-router.post('/checkout', auth, checkoutPhone);
+router.post('/checkout', auth, refuserAchatStore, checkoutPhone);
 
 module.exports = router;

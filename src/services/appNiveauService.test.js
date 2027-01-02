@@ -45,6 +45,22 @@ const svc = require('./appNiveauService');
   const res2 = { statusCode: 200, status() { throw new Error('ne doit pas répondre'); } };
   assert.strictEqual(await svc.bloquerSiTropAncienne({ headers: { 'x-alanya-niveau': '2' } }, res2), false);
 
+  // Versions des stores : la fiche du store, jamais l'APK du site.
+  reglages = { app_niveau_min: 2, app_maj_url: 'https://alanyabox.com/android' };
+  assert.strictEqual((await svc.refusNiveau({ niveau: 1, canal: 'apk' })).url, 'https://alanyabox.com/android');
+  assert.strictEqual((await svc.refusNiveau({ niveau: 1 })).url, 'https://alanyabox.com/android', 'sans canal : APK du site');
+  assert.strictEqual(
+    (await svc.refusNiveau({ niveau: 1, canal: 'play' })).url,
+    'https://play.google.com/store/apps/details?id=com.alanyabox.com',
+  );
+  delete process.env.APPSTORE_URL;
+  assert.strictEqual((await svc.refusNiveau({ niveau: 1, canal: 'appstore' })).url, null, 'fiche inconnue : l\'application ouvre la sienne');
+  process.env.APPSTORE_URL = 'https://apps.apple.com/app/id123';
+  assert.strictEqual((await svc.refusNiveau({ niveau: 1, canal: 'appstore' })).url, 'https://apps.apple.com/app/id123');
+  const res3 = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  await svc.bloquerSiTropAncienne({ headers: { 'x-alanya-canal': 'play' }, body: {} }, res3);
+  assert.ok(res3.body.url.startsWith('https://play.google.com/'), 'route HTTP : canal lu dans l\'en-tête');
+
   // Base en panne : on laisse passer plutôt que de mettre tout le monde dehors.
   panne = true;
   assert.strictEqual(await svc.refusNiveau({ niveau: 0 }), null);

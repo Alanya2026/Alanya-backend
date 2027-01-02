@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { noterCanal } = require('../utils/canalApp');
 
 const JWT_SECRET         = process.env.JWT_SECRET          || 'talky-secret-key-change-in-production';
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET  || 'talky-refresh-secret-change-in-production';
@@ -76,6 +77,8 @@ const authCustom = async (req, res, next) => {
       deletionPending: rows[0].exclus === 1,
       deleteScheduledAt: rows[0].delete_scheduled_at,
     };
+    // Version des stores : le compte est noté (textes sans appel à l'achat).
+    noterCanal(req);
     next();
   } catch (error) {
     console.error('[AuthCustom] ERROR:', error.message);

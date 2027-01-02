@@ -13,6 +13,7 @@ const { getBillingIo } = require('./subscriptions');
 const { formatDisplay } = require('../../utils/alanyaPhone');
 const { BILLING_MODEL } = require('../../constants/billing');
 const { fmtDay } = require('./billingTexts');
+const { compteStore } = require('../../utils/canalApp');
 
 const isTrial = (model) => Number(model) === BILLING_MODEL.TRIAL;
 
@@ -30,13 +31,25 @@ function planLabel(plan) {
 }
 
 /**
+ * Le texte à envoyer : celui des stores (`store`) pour un compte qui a servi
+ * depuis une version Google Play ou App Store (users.app_store) — sans prix,
+ * sans lien ni invitation à payer ailleurs —, sinon le texte ordinaire.
+ */
+async function texteDuCompte(alanyaID, message) {
+  const { store, ...ordinaire } = message;
+  if (!store || !(await compteStore(alanyaID))) return ordinaire;
+  return { ...ordinaire, ...store };
+}
+
+/**
  * @param {number} alanyaID
- * @param {{ type: string, title: string, body: string }} message
+ * @param {{ type: string, title: string, body: string, store?: { title?: string, body: string } }} message
  * @param {{ skipIfDeviceOnline?: boolean }} [options]  vrai quand l'écran
  *   ouvert dit déjà la même chose (l'attente d'un paiement, par ex.)
  */
-async function pushBilling(alanyaID, { type, title, body, deeplink }, { skipIfDeviceOnline = false } = {}) {
+async function pushBilling(alanyaID, message, { skipIfDeviceOnline = false } = {}) {
   try {
+    const { type, title, body, deeplink } = await texteDuCompte(alanyaID, message);
     await sendToUser(alanyaID, buildBillingPayload({ type, title, body, deeplink }), {
       io: getBillingIo(),
       skipIfDeviceOnline,
@@ -59,12 +72,21 @@ const PHONE_FAILURE_TEXT = {
   TIMEOUT: 'Aucune confirmation n\'est arrivée à temps. Votre numéro AlanyaBox n\'a pas changé.',
 };
 
+/*
+ * `store` : le texte pour un compte des stores (voir texteDuCompte). Il dit
+ * les faits — une date, ce qui change — sans prix, sans alanyabox.com et sans
+ * invitation à payer (« renouvelez », « abonnez-vous ») : les versions des
+ * stores ne renvoient pas au paiement (src/utils/canalApp.js).
+ */
+const FIN_SANS_ABONNEMENT = 'Ensuite, vous recevrez toujours vos messages et vos appels, mais vous ne pourrez plus en envoyer ni appeler.';
+
 const messages = {
   reminder: ({ daysLeft, autoRenew, model }) => (isTrial(model)
     ? {
       type: 'billing_reminder',
       title: daysLeft <= 1 ? 'Votre abonnement AlanyaBox prend fin demain' : `Votre abonnement AlanyaBox prend fin dans ${daysLeft} jours`,
       body: 'Renouvelez sur alanyabox.com avec votre ID AlanyaBox pour continuer à envoyer des messages et à appeler.',
+      store: { body: FIN_SANS_ABONNEMENT },
     }
     : {
       type: 'billing_reminder',
@@ -72,6 +94,7 @@ const messages = {
       body: autoRenew
         ? 'Le renouvellement automatique vous demandera de confirmer le paiement la veille.'
         : 'Renouvelez pour garder vos fonctionnalités et votre coche.',
+      store: { body: FIN_SANS_ABONNEMENT },
     }),
   // Régime essai. Pas de type neuf : l'application ouvre déjà l'écran de
   // l'abonnement sur `billing_reminder` et `billing_expired`.
@@ -79,11 +102,17 @@ const messages = {
     type: 'billing_reminder',
     title: daysLeft <= 1 ? 'Votre essai gratuit se termine demain' : `Votre essai gratuit se termine dans ${daysLeft} jours`,
     body: `Après le ${fmtDay(endsAt)}, vous recevrez toujours vos messages et vos appels, mais il faudra un abonnement pour envoyer et appeler. Vous pouvez le prendre dès maintenant : il commencera à la fin de l'essai.`,
+    store: {
+      body: `Après le ${fmtDay(endsAt)}, vous recevrez toujours vos messages et vos appels, mais il faudra un abonnement pour envoyer et appeler.`,
+    },
   }),
   trialEnded: () => ({
     type: 'billing_expired',
     title: 'Votre essai gratuit est terminé',
     body: 'Vous recevez toujours vos messages et vos appels. Pour envoyer des messages et appeler de nouveau, activez un abonnement.',
+    store: {
+      body: 'Vous recevez toujours vos messages et vos appels. L\'envoi de messages et les appels demandent un abonnement.',
+    },
   }),
   renewalRequested: ({ brand, amount }) => ({
     type: 'billing_reminder',
@@ -95,11 +124,15 @@ const messages = {
       type: 'billing_expired',
       title: 'Votre abonnement AlanyaBox a pris fin',
       body: `Vous recevez toujours vos messages et vos appels, mais vous ne pouvez plus envoyer ni appeler. Renouvelez sur alanyabox.com avec votre ID AlanyaBox pour reprendre. Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}.`,
+      store: {
+        body: `Vous recevez toujours vos messages et vos appels, mais vous ne pouvez plus envoyer ni appeler. Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}.`,
+      },
     }
     : {
       type: 'billing_expired',
       title: 'Votre abonnement AlanyaBox a pris fin',
       body: `Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}. Réabonnez-vous pour tout retrouver.`,
+      store: { body: `Vos réglages et votre historique sont conservés jusqu'au ${fmtDay(purgeAfter)}.` },
     }),
   purgeWarning: ({ purgeAfter }) => ({
     type: 'billing_purge_warning',
@@ -107,6 +140,10 @@ const messages = {
     body: 'Historique des trajets, sonneries par liste, anciens médias gardés sur le serveur, '
       + 'et fichiers du coffre-fort au-delà de l\'espace gratuit (les plus récents d\'abord). '
       + 'Réabonnez-vous d\'ici là pour les garder.',
+    store: {
+      body: 'Historique des trajets, sonneries par liste, anciens médias gardés sur le serveur, '
+        + 'et fichiers du coffre-fort au-delà de l\'espace gratuit (les plus récents d\'abord).',
+    },
   }),
   paymentSucceeded: ({ until }) => ({
     type: 'payment_succeeded',
@@ -119,6 +156,7 @@ const messages = {
     type: 'payment_succeeded',
     title: 'Abonnement AlanyaBox activé',
     body: `Un paiement sur alanyabox.com a activé l'offre ${planLabel(plan)} jusqu'au ${fmtDay(until)}.`,
+    store: { body: `Votre offre ${planLabel(plan)} est active jusqu'au ${fmtDay(until)}.` },
   }),
   paymentFailed: ({ failureCode, product = 'plus' }) => ({
     type: 'payment_failed',
@@ -126,6 +164,9 @@ const messages = {
     body: product === 'phone'
       ? PHONE_FAILURE_TEXT[failureCode] || 'Le paiement n\'a pas pu aboutir. Votre numéro AlanyaBox n\'a pas changé.'
       : FAILURE_TEXT[failureCode] || 'Le paiement n\'a pas pu aboutir. Vous pouvez réessayer.',
+    store: product === 'phone' ? undefined : {
+      body: FAILURE_TEXT[failureCode] || 'Le paiement n\'a pas pu aboutir.',
+    },
   }),
   phoneChanged: ({ phone }) => ({
     type: 'payment_succeeded',
@@ -164,4 +205,6 @@ const messages = {
   }),
 };
 
-module.exports = { pushBilling, messages, fmtDay };
+module.exports = {
+  pushBilling, messages, fmtDay, texteDuCompte,
+};

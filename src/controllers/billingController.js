@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { requeteStore } = require('../utils/canalApp');
 const { fail, failInternal } = require('../utils/apiError');
 const { BillingError } = require('../services/billing/errors');
 const { entitlementsFor } = require('../services/billing/entitlements');
@@ -62,7 +63,8 @@ const getOffer = async (req, res) => {
       purchasable: trial
         ? entitlements.phase !== 'free'
         : entitlements.phase !== 'free' && provider != null,
-      payUrl: trial ? settings.pay_url ?? null : null,
+      // Versions des stores : jamais de lien vers l'achat (src/utils/canalApp.js).
+      payUrl: trial && !requeteStore(req) ? settings.pay_url ?? null : null,
       plans: plans.map((p) => ({
         code: p.code,
         name: p.name_i18n,

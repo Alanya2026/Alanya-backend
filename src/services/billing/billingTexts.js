@@ -87,6 +87,34 @@ function graceReminderText({ model, graceUntil, price }) {
   };
 }
 
+/*
+ * Les mêmes annonces pour les comptes des versions Google Play et App Store
+ * (users.app_store, src/utils/canalApp.js) : les faits et la date, sans prix,
+ * sans alanyabox.com et sans invitation à s'abonner — ces versions ne
+ * renvoient pas au paiement. Seul le régime essai en a une : c'est le seul
+ * qui fonctionne avec elles (pas d'achat dans l'application).
+ */
+
+/** L'annonce du passage au payant, version des stores. */
+function graceTextStore({ graceUntil }) {
+  const d = (l) => fmtDay(graceUntil, LOCALES[l]);
+  return {
+    fr: `AlanyaBox devient payant. Vous gardez tout gratuitement jusqu'au ${d('fr')}. Ensuite, vous recevrez toujours vos messages et vos appels, mais il faudra un abonnement pour envoyer des messages et appeler.`,
+    en: `AlanyaBox is becoming paid. Everything stays free until ${d('en')}. After that, you will still receive your messages and calls, but you will need a subscription to send messages and make calls.`,
+    zh: `AlanyaBox 即将收费。在 ${d('zh')} 之前一切仍然免费。之后您仍可接收消息和来电，但发送消息和拨打电话需要订阅。`,
+  };
+}
+
+/** Le rappel collectif, sept jours avant la fin de la grâce, version des stores. */
+function graceReminderTextStore({ graceUntil }) {
+  const d = (l) => fmtDay(graceUntil, LOCALES[l]);
+  return {
+    fr: `Plus que 7 jours : après le ${d('fr')}, il faudra un abonnement pour envoyer des messages et appeler. Vous continuerez à tout recevoir. Déjà abonné ? Rien à faire.`,
+    en: `7 days left: after ${d('en')}, you will need a subscription to send messages and make calls. You will still receive everything. Already subscribed? Nothing to do.`,
+    zh: `还剩 7 天：${d('zh')} 之后，发送消息和拨打电话需要订阅。您仍可接收一切。已经订阅？无需任何操作。`,
+  };
+}
+
 module.exports = {
-  fmtDay, fmtAmount, entryPrice, graceText, graceReminderText,
+  fmtDay, fmtAmount, entryPrice, graceText, graceReminderText, graceTextStore, graceReminderTextStore,
 };

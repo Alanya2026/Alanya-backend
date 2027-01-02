@@ -53,7 +53,7 @@ const getStatus = async (req, res) => {
 
     const [userRows] = await pool.execute(
       `SELECT u.alanyaID, u.idPays, u.idVille, u.genre, u.age, u.account_type, u.verification_status,
-              u.created_at, up.last_seen AS last_seen, u.verified_until
+              u.created_at, up.last_seen AS last_seen, u.verified_until, u.app_store
        FROM users u
        LEFT JOIN user_presence up ON up.alanyaID = u.alanyaID
        WHERE u.alanyaID = ?`,

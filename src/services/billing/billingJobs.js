@@ -28,7 +28,9 @@ const { schedulePurgeJobs } = require('./billingSchedule');
 const { purgeFeatureData } = require('./featurePurge');
 const { recomputeAllVerifications } = require('./verification');
 const { pushBilling, messages } = require('./billingNotify');
-const { entryPrice, graceText, graceReminderText } = require('./billingTexts');
+const {
+  entryPrice, graceText, graceReminderText, graceTextStore, graceReminderTextStore,
+} = require('./billingTexts');
 const { getSalePlan } = require('./activationCodes');
 const { listPlans } = require('./catalog');
 
@@ -144,6 +146,15 @@ async function handlePurge({ alanyaID }, now = new Date()) {
 
 const EVERYONE = Object.freeze({ v: 1, op: 'and', conditions: [] });
 
+/*
+ * Les annonces de facturation existent en deux versions (users.app_store,
+ * migration 141) : l'ordinaire, avec le prix et alanyabox.com, pour les
+ * comptes qui n'ont jamais servi depuis une version des stores ; celle des
+ * stores, sans prix ni invitation à payer ailleurs, pour les autres.
+ */
+const HORS_STORES = Object.freeze({ v: 1, op: 'and', conditions: [{ field: 'app_store', op: 'eq', value: 0 }] });
+const STORES = Object.freeze({ v: 1, op: 'and', conditions: [{ field: 'app_store', op: 'eq', value: 1 }] });
+
 async function officialSenderId() {
   const [[row]] = await pool.execute(
     'SELECT alanyaID FROM users WHERE account_type = ? ORDER BY alanyaID ASC LIMIT 1',
@@ -152,22 +163,25 @@ async function officialSenderId() {
   return row?.alanyaID ?? null;
 }
 
-/** Diffusion du compte officiel à tous, idempotente par `clientId`. */
-async function broadcastToEveryone(clientId, translations) {
+/**
+ * Diffusion du compte officiel à une audience (tous par défaut), idempotente
+ * par `clientId`.
+ */
+async function broadcastToEveryone(clientId, translations, criteria = EVERYONE) {
   if (await findBroadcastByClientId(clientId)) return false;
   const sender = await officialSenderId();
   if (!sender) {
     console.warn(`[billing] ${clientId} : aucun compte officiel pour diffuser`);
     return false;
   }
-  const { count } = await estimateAudience(EVERYONE);
+  const { count } = await estimateAudience(criteria);
   await publishBroadcast({
     senderId: sender,
     createdBy: sender,
     kind: 0,
     type: 0,
     translations,
-    criteria: EVERYONE,
+    criteria,
     clientId,
     estimate: count,
   });
@@ -193,20 +207,31 @@ async function announcedPrice() {
 async function handleAnnounce({ activatedAt, graceUntil }) {
   const s = await getBillingSettings();
   if (!stillActivated(s, activatedAt) || !s.grace_until) return;
+  const clientId = `billing-activation:${new Date(activatedAt).getTime()}`;
+  const fin = s.grace_until ?? graceUntil;
   await broadcastToEveryone(
-    `billing-activation:${new Date(activatedAt).getTime()}`,
-    graceText({ model: s.model, graceUntil: s.grace_until ?? graceUntil, price: await announcedPrice() }),
+    clientId,
+    graceText({ model: s.model, graceUntil: fin, price: await announcedPrice() }),
+    HORS_STORES,
   );
+  if (Number(s.model) === BILLING_MODEL.TRIAL) {
+    await broadcastToEveryone(`${clientId}:store`, graceTextStore({ graceUntil: fin }), STORES);
+  }
 }
 
 async function handleGraceReminder({ graceUntil }, now = new Date()) {
   const s = await getBillingSettings();
   if (Number(s.paid_enabled) !== 1 || !sameInstant(s.grace_until, graceUntil)) return;
   if (new Date(graceUntil) <= now) return;
+  const clientId = `billing-grace-reminder:${new Date(graceUntil).getTime()}`;
   await broadcastToEveryone(
-    `billing-grace-reminder:${new Date(graceUntil).getTime()}`,
+    clientId,
     graceReminderText({ model: s.model, graceUntil, price: await announcedPrice() }),
+    HORS_STORES,
   );
+  if (Number(s.model) === BILLING_MODEL.TRIAL) {
+    await broadcastToEveryone(`${clientId}:store`, graceReminderTextStore({ graceUntil }), STORES);
+  }
 }
 
 /**
@@ -322,4 +347,7 @@ module.exports = {
   handleReminder,
   handleExpire,
   handlePurge,
+  // Annonces du compte officiel (deux versions : hors stores et stores).
+  handleAnnounce,
+  handleGraceReminder,
 };

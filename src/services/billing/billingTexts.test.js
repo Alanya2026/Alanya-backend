@@ -95,4 +95,21 @@ assert.ok(/^1\s?000 F$/.test(fmtAmount(1000, 'fr-FR').replace(/[  ]/g, ' ')))
 assert.strictEqual(fmtAmount(1000, 'en-GB'), '1,000 F');
 assert.strictEqual(fmtAmount(999.6, 'en-GB'), '1,000 F', 'le XAF n\'a pas de sous-unité');
 
+// Versions des stores : la date, sans prix, sans alanyabox.com, sans
+// invitation à s'abonner (les versions Play et App Store ne renvoient pas au
+// paiement). Chaque langue dit la même chose que l'ordinaire, moins l'achat.
+{
+  const { graceTextStore, graceReminderTextStore } = require('./billingTexts');
+  const INTERDIT = /alanyabox\.com|abonnez|subscribe on|dès maintenant|right now|\d[\d\s,.\u202f]*\s?F\b|请在/i;
+  for (const fn of [graceTextStore, graceReminderTextStore]) {
+    const t = fn({ graceUntil: GRACE });
+    for (const l of langs) {
+      assert.ok(t[l] && t[l].length > 40, `${fn.name} ${l} présent`);
+      assert.ok(!INTERDIT.test(t[l]), `${fn.name} ${l} sans achat : ${t[l]}`);
+    }
+    assert.ok(t.fr.includes(fmtDay(GRACE, 'fr-FR')), `${fn.name} donne la date`);
+    assert.ok(/abonnement/.test(t.fr), `${fn.name} dit qu'il faudra un abonnement`);
+  }
+}
+
 console.log('billingTexts.test.js OK');

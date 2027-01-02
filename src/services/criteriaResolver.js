@@ -14,6 +14,10 @@ const FIELD_MAP = Object.freeze({
   last_seen: { col: 'last_seen', type: 'date', table: 'up' },
   verified_until: { col: 'verified_until', type: 'date' },
   alanyaID: { col: 'alanyaID', type: 'int' },
+  // Compte utilisé depuis une version des stores (migration 141) : les annonces
+  // qui invitent à payer sur le site se limitent à `app_store = 0`. Une ligne
+  // lue sans la colonne vaut 0 (aucun compte n'était encore noté).
+  app_store: { col: 'app_store', type: 'int', parDefaut: 0 },
 });
 
 const MAX_CONDITIONS = 20;
@@ -118,7 +122,8 @@ const compileToSql = (criteria, { sentAt = new Date(), alias = 'u' } = {}) => {
 };
 
 const evalCond = (user, cond, { sentAt }) => {
-  const val = user[FIELD_MAP[cond.field]?.col ?? cond.field];
+  const def = FIELD_MAP[cond.field];
+  const val = user[def?.col ?? cond.field] ?? def?.parDefaut;
   const { op, value } = cond;
 
   if (['genre', 'age', 'idVille'].includes(cond.field) && (val == null || val === '')) {

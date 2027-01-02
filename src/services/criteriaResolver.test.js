@@ -112,4 +112,22 @@ function evalUserAgainstWhere(user, whereFragment, params) {
   });
 }
 
+// Versions des stores (migration 141) : les annonces qui invitent à payer sur
+// le site se limitent à app_store = 0 ; une ligne lue sans la colonne vaut 0.
+{
+  const r = require('./criteriaResolver');
+  const horsStores = { v: 1, op: 'and', conditions: [{ field: 'app_store', op: 'eq', value: 0 }] };
+  const stores = { v: 1, op: 'and', conditions: [{ field: 'app_store', op: 'eq', value: 1 }] };
+  const sql = r.compileToSql(horsStores, { sentAt: new Date('2027-01-01T00:00:00Z') });
+  assert.ok(sql.whereFragment.startsWith('u.app_store = ?'), sql.whereFragment);
+  assert.strictEqual(sql.params[0], 0);
+  const cree = new Date('2026-01-01T00:00:00Z');
+  const envoi = { sentAt: new Date('2027-01-01T00:00:00Z') };
+  assert.strictEqual(r.evaluateInMemory({ created_at: cree, app_store: 0 }, horsStores, envoi), true);
+  assert.strictEqual(r.evaluateInMemory({ created_at: cree, app_store: 1 }, horsStores, envoi), false, 'compte des stores : pas d\'annonce avec prix');
+  assert.strictEqual(r.evaluateInMemory({ created_at: cree, app_store: 1 }, stores, envoi), true);
+  assert.strictEqual(r.evaluateInMemory({ created_at: cree }, horsStores, envoi), true, 'ligne sans la colonne : 0');
+  assert.strictEqual(r.evaluateInMemory({ created_at: cree }, stores, envoi), false);
+}
+
 console.log('criteriaResolver.test.js OK');

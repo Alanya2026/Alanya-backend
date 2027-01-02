@@ -1,5 +1,6 @@
 const express = require('express');
 const auth = require('../middleware/auth');
+const { refuserAchatStore } = require('../utils/canalApp');
 const {
   getMyEntitlements,
   getOffer,
@@ -67,7 +68,7 @@ router.get('/offer', auth, getOffer);
  *       409:
  *         description: BILLING_NOT_ACTIVE, ou PAYMENT_PENDING (un paiement attend déjà)
  */
-router.post('/checkout', auth, postCheckout);
+router.post('/checkout', auth, refuserAchatStore, postCheckout);
 
 /**
  * @swagger

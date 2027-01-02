@@ -17,6 +17,7 @@
  * jamais concerné : il n'a pas de niveau, et pas de messagerie à protéger.
  */
 const { getSecuritySettings } = require('./securitySettingsService');
+const { canalDeRequete, lireCanal, estStore, lienStore } = require('../utils/canalApp');
 
 const EN_TETE = 'x-alanya-niveau';
 const CODE = 'APP_MISE_A_JOUR_REQUISE';
@@ -39,7 +40,7 @@ function niveauDeRequete(req) {
  * @param {{ niveau: number, client?: string }} p
  * @returns {Promise<null|{ error: string, code: string, niveauMin: number, url: string|null }>}
  */
-async function refusNiveau({ niveau, client }) {
+async function refusNiveau({ niveau, client, canal }) {
   if (client === 'coffre') return null;
   let reglages;
   try {
@@ -49,7 +50,10 @@ async function refusNiveau({ niveau, client }) {
   }
   const min = Number(reglages.app_niveau_min) || 0;
   if (min <= 0 || lireNiveau(niveau) >= min) return null;
-  return { error: MESSAGE, code: CODE, niveauMin: min, url: reglages.app_maj_url || null };
+  // Une version des stores se met à jour par son store, jamais par l'APK du site.
+  const c = lireCanal(canal);
+  const url = estStore(c) ? lienStore(c) : reglages.app_maj_url || null;
+  return { error: MESSAGE, code: CODE, niveauMin: min, url };
 }
 
 /**
@@ -57,7 +61,7 @@ async function refusNiveau({ niveau, client }) {
  * ancienne. `client` : celui de la session (`coffre` passe toujours).
  */
 async function bloquerSiTropAncienne(req, res, { client } = {}) {
-  const refus = await refusNiveau({ niveau: niveauDeRequete(req), client });
+  const refus = await refusNiveau({ niveau: niveauDeRequete(req), client, canal: canalDeRequete(req) });
   if (!refus) return false;
   res.status(426).json({ code: CODE, ...refus });
   return true;

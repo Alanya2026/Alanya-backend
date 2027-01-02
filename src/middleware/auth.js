@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { noterCanal } = require('../utils/canalApp');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'talky-secret-key-change-in-production';
 
@@ -49,6 +50,8 @@ const auth = async (req, res, next) => {
       email: rows[0].email,
       appareilId: decoded.appareilId ?? null,
     };
+    // Version des stores : le compte est noté (textes sans appel à l'achat).
+    noterCanal(req);
     next();
   } catch (error) {
     console.error('[Auth] ERROR:', error.message);

@@ -566,7 +566,7 @@ async function materializeForUser(alanyaID, { locale: localeHint } = {}) {
     // que cette extraction visait justement à éliminer.
     const [[userRow]] = await conn.execute(
       `SELECT u.alanyaID, u.idPays, u.idVille, u.genre, u.age, u.account_type, u.verification_status,
-              u.created_at, up.last_seen AS last_seen, u.verified_until, u.last_broadcast_id
+              u.created_at, up.last_seen AS last_seen, u.verified_until, u.last_broadcast_id, u.app_store
        FROM users u
        LEFT JOIN user_presence up ON up.alanyaID = u.alanyaID
        WHERE u.alanyaID = ? FOR UPDATE OF u`,

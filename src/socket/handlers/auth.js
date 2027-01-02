@@ -52,7 +52,7 @@ const socketAuth = (io, socket, userSockets) => {
 
       // Version minimale (migration 127). L'appareil n'est relu que si un
       // refus est possible : avec un réglage à 0, rien ne coûte.
-      const refus = await appNiveau.refusNiveau({ niveau: data && data.niveau });
+      const refus = await appNiveau.refusNiveau({ niveau: data && data.niveau, canal: data && data.canal });
       if (refus) {
         let client;
         if (decoded.appareilId != null) {
