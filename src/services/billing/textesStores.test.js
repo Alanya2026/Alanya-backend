@@ -20,7 +20,7 @@ const simuler = (relatif, exports) => {
 const comptesStores = new Set();
 simuler('../../config/db', {
   execute: async (sql, params) => {
-    if (/^SELECT app_store FROM users/.test(sql)) return [[{ app_store: comptesStores.has(params[0]) ? 1 : 0 }]];
+    if (/^SELECT app_store FROM users/.test(sql)) return [[{ app_store: comptesStores.has(Number(params[0])) ? 1 : 0 }]];
     if (/FROM users WHERE account_type/.test(sql)) return [[{ alanyaID: 1 }]];
     throw new Error(`requête inattendue : ${sql}`);
   },
@@ -110,8 +110,11 @@ const PARCOURS_APK = new Set(['renewalRequested', 'phoneChanged', 'phoneCredit']
   await pushBilling(43, rappel);
   const corps = (e) => JSON.stringify(e.payload);
   assert.strictEqual(envois.length, 2);
-  assert.ok(!APPEL_ACHAT.test(corps(envois[0])), 'notification envoyée au compte des stores sans appel à l\'achat');
-  assert.ok(corps(envois[1]).includes('alanyabox.com'), 'notification envoyée au compte de l\'APK inchangée');
+  const notifStore = envois.find((e) => e.alanyaID === 42);
+  const notifApk = envois.find((e) => e.alanyaID === 43);
+  assert.ok(notifStore && notifApk, 'deux comptes distincts');
+  assert.ok(!APPEL_ACHAT.test(corps(notifStore)), 'notification envoyée au compte des stores sans appel à l\'achat');
+  assert.ok(corps(notifApk).includes('alanyabox.com'), 'notification envoyée au compte de l\'APK inchangée');
 
   // 3. Annonces du compte officiel : deux versions, deux audiences.
   reglages = {
